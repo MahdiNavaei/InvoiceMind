@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";\nimport { sessionTokenFromRequest } from "@/lib/session-token";
+import { NextRequest, NextResponse } from "next/server";
+import { sessionTokenFromRequest } from "@/lib/session-token";
 
 function apiBaseUrl(): string {
   return process.env.INVOICEMIND_API_BASE_URL || "http://localhost:8000";
