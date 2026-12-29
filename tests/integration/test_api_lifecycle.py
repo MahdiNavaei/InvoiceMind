@@ -223,6 +223,10 @@ def test_cross_tenant_document_and_run_access_are_hidden():
     assert client.get(f"/v1/runs/{run.json()['run_id']}", headers=other).status_code == 404
     assert client.get(f"/v1/runs/{run.json()['run_id']}/review", headers=other).status_code == 404
     assert client.get(f"/v1/runs/{run.json()['run_id']}/export", headers=other).status_code == 404
+    tenant_a_events = client.get("/v1/audit/events?limit=1000", headers=owner).json()["items"]
+    tenant_b_events = client.get("/v1/audit/events?limit=1000", headers=other).json()["items"]
+    assert any(event.get("run_id") == run.json()["run_id"] for event in tenant_a_events)
+    assert all(event.get("run_id") != run.json()["run_id"] for event in tenant_b_events)
 
 
 def test_passwords_are_stored_as_hashes():

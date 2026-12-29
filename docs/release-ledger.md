@@ -53,3 +53,8 @@ Add persistent reviewer workflow end-to-end tests (evidence correction, stale re
 ### Follow-up from CI run #107
 
 The frontend job passed at commit \`67a3c92a529df2abcdbb00facb15db22c61fb6bb\` (TypeScript and 2 frontend tests). Backend was \`66 passed, 2 failed\`: the Farsi currency label parser did not allow the phrase between label and colon, and the approval flow revealed that the synthetic fixture did not explicitly correct every critical field before approval. Both are corrected in the next commit; CI is pending and must be checked before considering this package verified.
+
+
+### Tenant audit assertion
+
+The cross-tenant lifecycle regression now also proves that a tenant B auditor cannot see tenant A's run audit events. CI run #108 passed 68 backend unit/integration tests and frontend TypeScript plus 2 frontend tests; performance smoke is still pending at this checkpoint.
