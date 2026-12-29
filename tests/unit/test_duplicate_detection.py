@@ -39,9 +39,9 @@ def test_normalized_vendor_invoice_identity_is_explainable_and_amount_is_decimal
 
 
 def test_different_identity_is_not_fuzzy_matched():
-    target = record("run-a", "doc-a", invoice())
-    other_vendor = record("run-b", "doc-b", invoice(vendor="Example Supplies"))
-    other_number = record("run-c", "doc-c", invoice(invoice_no="EX-101"))
+    target = record("run-a", "doc-a", invoice(), "a" * 64)
+    other_vendor = record("run-b", "doc-b", invoice(vendor="Example Supplies"), "b" * 64)
+    other_number = record("run-c", "doc-c", invoice(invoice_no="EX-101"), "c" * 64)
 
     signal = build_duplicate_signal(target, [other_vendor, other_number])
     assert signal["status"] == "NO_MATCH"
