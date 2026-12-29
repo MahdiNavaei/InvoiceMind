@@ -5,7 +5,7 @@ import { RunActions } from "@/components/run-actions";
 import { RunCompareForm } from "@/components/run-compare-form";
 import { RunReviewPanel } from "@/components/run-review-panel";
 import { StatusBlock } from "@/components/status-block";
-import { fetchCurrentUser, fetchDocument, fetchReviewHistory, fetchRun, fetchRunExport, fetchRunSource } from "@/lib/api";
+import { fetchCurrentUser, fetchDocument, fetchReviewHistory, fetchRun, fetchRunDuplicates, fetchRunExport, fetchRunSource } from "@/lib/api";
 import { Lang, getDict } from "@/lib/i18n";
 
 function displayCell(value: unknown): string {
@@ -24,12 +24,13 @@ export default async function RunDetailPage({
   const isFa = safeLang === "fa";
   const d = getDict(safeLang);
   const run = await fetchRun(runId);
-  const [runExport, document, source, history, session] = await Promise.all([
+  const [runExport, document, source, history, session, duplicateSignal] = await Promise.all([
     fetchRunExport(runId),
     run ? fetchDocument(run.document_id) : Promise.resolve(null),
     run ? fetchRunSource(runId) : Promise.resolve(null),
     run ? fetchReviewHistory(runId) : Promise.resolve(null),
-    fetchCurrentUser()
+    fetchCurrentUser(),
+    fetchRunDuplicates(runId)
   ]);
 
   const result = run?.result ?? {};
@@ -181,6 +182,7 @@ export default async function RunDetailPage({
         pages={source?.pages ?? null}
         history={history}
         roles={session?.roles ?? []}
+        duplicateSignal={duplicateSignal}
       />
 
       <div className="grid-3">
