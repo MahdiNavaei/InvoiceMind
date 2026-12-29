@@ -778,12 +778,55 @@ def _has_table_hints(text: str, filename: str) -> bool:
 def _build_field_evidence(result: dict[str, Any], source_pages: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     keys = ("invoice_no", "invoice_date", "invoice_date_calendar", "vendor_name", "buyer_name",
             "currency", "currency_unit", "total", "subtotal", "tax", "discount")
-    evidence = {key: _find_value_evidence(result.get(key), source_pages) if result.get(key) is not None else [] for key in keys}
+    evidence = {}
+    for key in keys:
+        value = result.get(key)
+        if value is None:
+            evidence[key] = []
+        elif key in {"total", "subtotal", "tax", "discount"}:
+            evidence[key] = _find_monetary_evidence(key, value, source_pages)
+        else:
+            evidence[key] = _find_value_evidence(value, source_pages)
     for index, line in enumerate(result.get("line_items") or []):
         row_evidence = _find_line_item_evidence(line, source_pages)
         for field_name in line:
             evidence[f"line_items.{index}.{field_name}"] = row_evidence.get(field_name, [])
     return evidence
+
+
+_AMOUNT_LABELS = {
+    "subtotal": {"subtotal", "sub total", "جمع جزء"},
+    "tax": {"tax", "vat", "مالیات"},
+    "discount": {"discount", "تخفیف"},
+    "total": {"total", "grand total", "amount due", "جمع کل", "قابل پرداخت"},
+}
+
+
+def _find_monetary_evidence(field: str, value: Any, source_pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    expected = _to_decimal(value)
+    labels = _AMOUNT_LABELS[field]
+    matches = []
+    pattern = re.compile(r"(?<![\w])(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?(?![\w])")
+    for page in source_pages:
+        source = str(page.get("text") or "")
+        for raw in source.splitlines():
+            quote = raw.strip()
+            if ":" not in quote and "：" not in quote:
+                continue
+            label, body = re.split(r"[:：]", quote, maxsplit=1)
+            if " ".join(label.casefold().split()) not in labels:
+                continue
+            body = _normalize_digits(body)
+            tokens = pattern.findall(body)
+            parsed = [_to_decimal(token) for token in tokens]
+            if expected is None or len(parsed) != 1 or parsed[0] is None or parsed[0] != expected:
+                return []
+            start = source.find(quote)
+            if start < 0:
+                return []
+            matches.append({"page": int(page.get("page", 1)), "snippet": quote,
+                            "region": {"kind": "text_span", "start": start, "end": start + len(quote)}})
+    return matches
 
 
 def _find_line_item_evidence(line: dict[str, Any], source_pages: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:

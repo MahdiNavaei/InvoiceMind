@@ -174,3 +174,25 @@ def test_malformed_explicit_invoice_line_is_not_silently_ignored():
     )
     assert extracted.result["line_items"] == []
     assert extracted.result["line_items_parse_issues"] == ["unsupported_or_ambiguous_invoice_line_format"]
+
+
+def test_e2e_invoice_monetary_quotes_are_bound_to_their_labels_and_match_po():
+    from app.schemas import GoodsReceiptInput, PurchaseOrderInput
+    from app.services.extraction import run_structured_extraction
+    from app.services.reconciliation import reconcile_invoice
+
+    source = (
+        "Vendor: Example Supply\nInvoice No: EX-E2E-100\nInvoice Date: 2026-03-14\n"
+        "Item: Widget A | Quantity: 10 | Unit Price: 10.00 | Amount: 100.00\n"
+        "Subtotal: 100.00 USD\nDiscount: 0.00 USD\nTax: 25.50 USD\nTotal: 125.50 USD"
+    )
+    result = run_structured_extraction(text=source, filename="synthetic.pdf", language="en", file_path=None).result
+    po = PurchaseOrderInput.model_validate({"reference":"PO-E2E-100","currency":"USD","currency_unit":"USD",
+        "lines":[{"line_number":1,"description":"Widget A","quantity":"10","unit_price":"10.00","amount":"100.00"}]})
+    gr = GoodsReceiptInput.model_validate({"reference":"GR-E2E-100","purchase_order_reference":"PO-E2E-100",
+        "lines":[{"purchase_order_line_number":1,"received_quantity":"10"}]})
+    assert result["field_evidence"]["subtotal"][0]["snippet"] == "Subtotal: 100.00 USD"
+    assert result["field_evidence"]["discount"][0]["snippet"] == "Discount: 0.00 USD"
+    assert reconcile_invoice(result, po, gr)["status"] == "FULL_MATCH"
+    result["field_evidence"]["discount"] = [{"snippet":"Invoice No: EX-E2E-100"}]
+    assert reconcile_invoice(result, po, gr)["status"] == "INSUFFICIENT_EVIDENCE"

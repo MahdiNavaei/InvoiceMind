@@ -71,15 +71,36 @@ def _evidenced(invoice: dict, index: int, field: str, value: Any) -> bool:
     return False
 
 
+_MONEY_LABELS = {
+    "subtotal": {"subtotal", "sub total", "جمع جزء"},
+    "tax": {"tax", "vat", "مالیات"},
+    "discount": {"discount", "تخفیف"},
+    "total": {"total", "grand total", "amount due", "جمع کل", "قابل پرداخت"},
+}
+
+
 def _field_evidenced(invoice: dict, field: str, value: Any) -> bool:
     rows = invoice.get("field_evidence")
     entries = rows.get(field) if isinstance(rows, dict) else None
     expected = _decimal(str(value)) if value is not None else None
-    return expected is not None and isinstance(entries, list) and any(
-        isinstance(row, dict) and isinstance(row.get("snippet", row.get("quote")), str)
-        and any(_decimal(token) == expected for token in _NUM.findall(row.get("snippet", row.get("quote"))))
-        for row in entries
-    )
+    labels = _MONEY_LABELS.get(field)
+    if expected is None or not isinstance(entries, list) or not labels:
+        return False
+    found = []
+    for row in entries:
+        quote = row.get("snippet", row.get("quote")) if isinstance(row, dict) else None
+        if not isinstance(quote, str) or ":" not in quote and "：" not in quote:
+            return False
+        label, body = re.split(r"[:：]", quote, maxsplit=1)
+        body = "".join(str(unicodedata.digit(ch)) if ch.isdecimal() else ch for ch in body).replace("٬", ",").replace("٫", ".")
+        if " ".join(label.casefold().split()) not in labels:
+            return False
+        tokens = [_decimal(token) for token in _NUM.findall(body)]
+        tokens = [token for token in tokens if token is not None]
+        if len(tokens) != 1 or tokens[0] != expected:
+            return False
+        found.append(tokens[0])
+    return bool(found)
 
 
 def reconciliation_blockers(invoice: dict) -> list[str]:
@@ -131,8 +152,11 @@ def reconcile_invoice(invoice: dict, po: Any, receipt: Any) -> dict:
             result["issues"] = ["invoice_document_amount_evidence_missing_or_invalid"]
             return result
         monetary[field] = amount
-    if monetary["total"] != monetary["subtotal"] - monetary["discount"] + monetary["tax"]:
-        result["status"], result["issues"] = "MISMATCH", ["invoice_document_amount_arithmetic_mismatch"]
+    with localcontext() as ctx:
+        ctx.prec = 80
+        if monetary["total"] != monetary["subtotal"] - monetary["discount"] + monetary["tax"]:
+            result["status"], result["issues"] = "MISMATCH", ["invoice_document_amount_arithmetic_mismatch"]
+            return result
         return result
     if receipt.purchase_order_reference != po.reference:
         result["status"], result["issues"] = "MISMATCH", ["purchase_order_reference_mismatch"]
@@ -229,15 +253,19 @@ def reconcile_invoice(invoice: dict, po: Any, receipt: Any) -> dict:
             result["lines"].append(out)
     if insufficient:
         result["status"] = "INSUFFICIENT_EVIDENCE"
-    elif full == len(invoice_lines) and sum(line_amounts, Decimal("0")) == monetary["subtotal"]:
-        result["status"] = "FULL_MATCH"
-    elif full == len(invoice_lines):
-        result["status"], result["issues"] = "MISMATCH", ["invoice_line_subtotal_mismatch"]
-    elif full:
-        result["status"] = "PARTIAL"
     else:
-        result["status"] = "MISMATCH"
-    result["issues"] = sorted({issue for row in result["lines"] for issue in row["issues"]})
+        with localcontext() as ctx:
+            ctx.prec = 80
+            line_subtotal = sum(line_amounts, Decimal("0"))
+        if full == len(invoice_lines) and line_subtotal == monetary["subtotal"]:
+            result["status"] = "FULL_MATCH"
+        elif full == len(invoice_lines):
+            result["status"], result["issues"] = "MISMATCH", ["invoice_line_subtotal_mismatch"]
+        elif full:
+            result["status"] = "PARTIAL"
+        else:
+            result["status"] = "MISMATCH"
+    result["issues"] = sorted(set(result["issues"]) | {issue for row in result["lines"] for issue in row["issues"]})
     return result
 
 
