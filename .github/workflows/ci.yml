@@ -41,9 +41,10 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
       - name: Install frontend deps
-        run: npm install
-      - name: Security audit (Node deps)
-        continue-on-error: true
+        run: npm ci
+      - name: Security audit (production Node dependencies)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Security audit (all locked Node dependencies)
         run: npm audit --audit-level=high
       - name: Typecheck
         run: npm run typecheck
@@ -117,12 +118,10 @@ jobs:
           exit 1
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm install
+        run: npm ci
       - name: Install Chromium test runtime
         working-directory: frontend
-        run: |
-          npm install --no-save playwright@1.52.0
-          npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium
       - name: Build production frontend
         working-directory: frontend
         run: npm run build
