@@ -157,6 +157,23 @@ async function screenshot(page, name, width, height, expectedDir) {
       data: JSON.stringify({ action: "APPROVE", reason: "foreign origin", expected_revision: 1 }),
     });
     assert.equal(blockedCorrection.status(), 403, "Cross-origin review must be rejected");
+    const remainingCriticalCorrections = [
+      ["invoice_no", "EX-E2E-100", "Invoice No: EX-E2E-100"],
+      ["invoice_date", "2026-03-14", "Invoice Date: 2026-03-14"],
+      ["total", "125.50", "Total: 125.50 USD"],
+      ["currency", "USD", "Total: 125.50 USD"],
+      ["currency_unit", "USD", "Total: 125.50 USD"],
+    ];
+    for (let index = 0; index < remainingCriticalCorrections.length; index++) {
+      const [field, correctedValue, sourceQuote] = remainingCriticalCorrections[index];
+      await reviewerPage.locator("#review-field").selectOption(field);
+      await reviewerPage.getByLabel("Corrected value").fill(correctedValue);
+      await reviewerPage.getByLabel("Exact source quote with its field label").fill(sourceQuote);
+      await reviewerPage.getByLabel("Reason for action").fill("Verified " + field + " against source document");
+      await reviewerPage.getByRole("button", { name: "Save correction" }).click();
+      await reviewerPage.getByText("Revision " + (index + 2) + " saved.").waitFor({ timeout: 8000 });
+    }
+
     const approverContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const approverPage = await approverContext.newPage();
     await login(approverPage, ...users.approver);
@@ -172,7 +189,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     assert.equal(stale, 409, "Stale revision should conflict");
     await approverPage.getByLabel("Reason for action").fill("Verified evidence and amount arithmetic");
     await approverPage.getByRole("button", { name: "Approve invoice" }).click();
-    await approverPage.getByText("Revision 2 saved.").waitFor({ timeout: 8000 });
+    await approverPage.getByText("Revision 7 saved.").waitFor({ timeout: 8000 });
 
     await approverPage.reload();
     await approverPage.getByText("Export payload is available for this run.").waitFor({ timeout: 8000 });
@@ -182,7 +199,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.getByLabel("Exact source quote with its field label").fill("Total: 125.50 USD");
     await reviewerPage.getByLabel("Reason for action").fill("Reconfirming total against source");
     await reviewerPage.getByRole("button", { name: "Save correction" }).click();
-    await reviewerPage.getByText("Revision 3 saved.").waitFor();
+    await reviewerPage.getByText("Revision 8 saved.").waitFor();
     await approverPage.reload();
     await approverPage.getByText("Export is not ready yet").waitFor({ timeout: 8000 });
 
