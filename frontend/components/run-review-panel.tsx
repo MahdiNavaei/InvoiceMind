@@ -16,6 +16,9 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
 }) {
   const fa = lang === "fa";
   const router = useRouter();
+  const savedReconciliation = (result._reconciliation || {}) as { records?: { purchase_order?: { reference?: string; currency?: string; currency_unit?: string; lines?: Array<{ line_number: number; description: string; quantity: string; unit_price: string; amount: string }> }; goods_receipt?: { reference?: string; purchase_order_reference?: string; lines?: Array<{ purchase_order_line_number: number; received_quantity: string }> } } };
+  const savedPo = savedReconciliation.records?.purchase_order;
+  const savedGr = savedReconciliation.records?.goods_receipt;
   const [field, setField] = useState("total");
   const [value, setValue] = useState(String(result.total ?? ""));
   const [pageNumber, setPageNumber] = useState(pages?.[0]?.page ?? 1);
@@ -34,9 +37,6 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
   const evidence = (result.field_evidence || {}) as Record<string, Evidence[]>;
   const fields = ["vendor_name", "buyer_name", "invoice_no", "invoice_date", "subtotal", "tax", "discount", "total", "currency", "currency_unit"];
   const currentPage = useMemo(() => pages?.find((item) => item.page === pageNumber), [pages, pageNumber]);
-  const savedReconciliation = (result._reconciliation || {}) as { records?: { purchase_order?: { reference?: string; currency?: string; currency_unit?: string; lines?: Array<{ line_number: number; description: string; quantity: string; unit_price: string; amount: string }> }; goods_receipt?: { reference?: string; purchase_order_reference?: string; lines?: Array<{ purchase_order_line_number: number; received_quantity: string }> } } };
-  const savedPo = savedReconciliation.records?.purchase_order;
-  const savedGr = savedReconciliation.records?.goods_receipt;
   const currentRevision = history?.length ? history[history.length - 1].revision : 0;
   const rolesSet = new Set(roles);
   const canCorrect = rolesSet.has("Admin") || rolesSet.has("Reviewer");

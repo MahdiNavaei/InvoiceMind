@@ -1,3 +1,4 @@
+from decimal import Decimal
 from types import SimpleNamespace
 
 from app.services.reconciliation import mark_reconciliation_stale, reconcile_invoice, reconciliation_blockers
@@ -9,8 +10,11 @@ def ev(value, field):
 
 def invoice(lines=None):
     lines = lines or [{"description": "Widget A", "quantity": "2", "unit_price": "10.00", "amount": "20.00"}]
+    subtotal = sum((Decimal(line["amount"]) for line in lines), Decimal("0"))
+    values = {"subtotal": str(subtotal), "tax": "0", "discount": "0", "total": str(subtotal)}
     evidence = {f"line_items.{i}.{field}": ev(value, field) for i, row in enumerate(lines) for field, value in row.items()}
-    return {"currency": "USD", "currency_unit": "USD", "line_items": lines, "field_evidence": evidence}
+    evidence.update({field: ev(value, field) for field, value in values.items()})
+    return {"currency": "USD", "currency_unit": "USD", "line_items": lines, **values, "field_evidence": evidence}
 
 
 def records(*, price="10.00", amount="50.00", received="2", receipt_po="PO-10", quantity="5"):
@@ -149,3 +153,17 @@ def test_receipt_quantity_above_purchase_order_is_a_mismatch():
     result = reconcile_invoice(invoice(), po, gr)
     assert result["status"] == "MISMATCH"
     assert "received_quantity_exceeds_order" in result["issues"]
+
+
+def test_line_subtotal_contradiction_blocks_match_and_consistent_evidenced_totals_pass():
+    data = invoice()
+    po, gr = records()
+    data.update(subtotal="100", tax="25.50", discount="0", total="125.50")
+    data["field_evidence"].update({k: ev(v,k) for k,v in (("subtotal","100"),("tax","25.50"),("discount","0"),("total","125.50"))})
+    assert reconcile_invoice(data, po, gr)["status"] == "MISMATCH"
+    data["line_items"][0].update(quantity="10", unit_price="10", amount="100")
+    data["field_evidence"].update({f"line_items.0.{k}": ev(v,k) for k,v in data["line_items"][0].items()})
+    po, gr = records(price="10", amount="100", received="10", quantity="10")
+    assert reconcile_invoice(data, po, gr)["status"] == "FULL_MATCH"
+    data["field_evidence"].pop("discount")
+    assert reconcile_invoice(data, po, gr)["status"] == "INSUFFICIENT_EVIDENCE"

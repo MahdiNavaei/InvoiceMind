@@ -21,12 +21,15 @@ def test_persisted_reconciliation_required_match_approval_and_export(monkeypatch
                             size_bytes=1, storage_path="synthetic.pdf")
         invoice = {
             "vendor_name": "Example Vendor", "invoice_no": "INV-10", "invoice_date": "2026-01-10",
-            "total": "20", "currency": "USD", "currency_unit": "USD",
+            "subtotal": "20", "tax": "0", "discount": "0", "total": "20", "currency": "USD", "currency_unit": "USD",
             "line_items": [{"description":"Widget A","quantity":"2","unit_price":"10.00","amount":"20.00"}],
             "field_evidence": {
                 "vendor_name":[{"snippet":"Vendor: Example Vendor"}],
                 "invoice_no":[{"snippet":"Invoice No: INV-10"}],
                 "invoice_date":[{"snippet":"Invoice Date: 2026-01-10"}],
+                "subtotal":[{"snippet":"Subtotal: 20.00 USD"}],
+                "tax":[{"snippet":"Tax: 0.00 USD"}],
+                "discount":[{"snippet":"Discount: 0.00 USD"}],
                 "total":[{"snippet":"Total: 20.00 USD"}],
                 "currency":[{"snippet":"Total: 20.00 USD"}],
                 "currency_unit":[{"snippet":"Total: 20.00 USD"}],
