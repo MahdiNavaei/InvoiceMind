@@ -90,3 +90,50 @@ def test_unsupported_format_and_empty_ocr_fail_closed(tmp_path):
     source = _read(unsupported)
     assert source["provider"] == "unavailable"
     assert source["details"]["reason"] == "unsupported_format"
+
+
+def _write_minimal_pdf(path: Path, texts: list[str]) -> None:
+    objects: list[bytes] = []
+    page_ids = [3 + 2 * index for index in range(len(texts))]
+    kids = " ".join(str(page_id) + " 0 R" for page_id in page_ids)
+    objects.append(b"<< /Type /Catalog /Pages 2 0 R >>")
+    objects.append(("<< /Type /Pages /Kids [" + kids + "] /Count " + str(len(texts)) + " >>").encode())
+    font_id = 3 + 2 * len(texts)
+    for index, text in enumerate(texts):
+        page_id = page_ids[index]
+        content_id = page_id + 1
+        escaped = text.encode("latin-1").replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
+        stream = b"BT /F1 12 Tf 72 720 Td (" + escaped + b") Tj ET"
+        objects.append(
+            ("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 "
+             + str(font_id) + " 0 R >> >> /Contents " + str(content_id) + " 0 R >>").encode()
+        )
+        objects.append(
+            ("<< /Length " + str(len(stream)) + " >>\nstream\n").encode()
+            + stream + b"\nendstream"
+        )
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for index, obj in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf.extend((str(index) + " 0 obj\n").encode() + obj + b"\nendobj\n")
+    xref_offset = len(pdf)
+    pdf.extend(("xref\n0 " + str(len(offsets)) + "\n").encode())
+    pdf.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        pdf.extend((str(offset).zfill(10) + " 00000 n \n").encode())
+    pdf.extend(
+        ("trailer\n<< /Size " + str(len(offsets)) + " /Root 1 0 R >>\nstartxref\n"
+         + str(xref_offset) + "\n%%EOF\n").encode()
+    )
+    path.write_bytes(pdf)
+
+
+def test_real_synthetic_multi_page_pdf_text_layer(tmp_path):
+    pdf = tmp_path / "synthetic-two-page.pdf"
+    _write_minimal_pdf(pdf, ["Vendor: Example Supply", "Total: 22.00 USD"])
+    source = _read(pdf)
+    assert source["provider"] == "pypdf_text_reader"
+    assert source["details"]["page_count"] == 2
+    assert source["details"]["pages"][1]["text"] == "Total: 22.00 USD"
