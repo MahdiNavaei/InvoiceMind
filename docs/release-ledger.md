@@ -163,3 +163,19 @@ At code head `ac217d9da241f6e383dcfdc80218ffe7c6f293a2`, CI #134 passed all four
 The CI artifact `invoicemind-browser-e2e-screenshots` is available through 2027-01-12, 1,812,452 bytes, SHA-256 `75e21cbdc6506b653c1e5661b06f2cbd1500c20769bce2e5c1bbb6fe3682b693`. It contains synthetic-only screenshots generated for English desktop/tablet/mobile and Persian mobile views. This validates responsive widths, not a contrast audit or human visual review.
 
 Remaining in this package: independent visual/contrast review, production deployment/readiness gates, live Persian OCR/model provider acceptance, and any native browser proof beyond the keyboard-login focus step. The PR remains draft for Yara's review.
+
+
+## Checkpoint — tenant-scoped duplicate review
+
+Verified code head: `af421a3d13a18a964d3d909c362cca15ff22c408`; repository currently uses the renamed GitHub path, with product names and UI labels unchanged.
+
+- Accepted uploads now record SHA-256 in an additive tenant-scoped fingerprint table. Duplicate signals compare exact hashes and normalized vendor/invoice-number pairs only within the caller's tenant. Date, currency/unit, and finite Decimal totals are shown as match/difference/unknown evidence. No fuzzy threshold, auto-merge, auto-rejection, or payment action is used.
+- Incomplete identity/hash coverage is explicit (`INSUFFICIENT_DATA` or `COMPARISON_LIMITED`). The comparison window is capped at 500 recent extracted runs; the UI surfaces the limit. A fingerprint over the current candidate evidence and missing-hash scope makes an earlier disposition stale when the compared scope changes.
+- Reviewer `DUPLICATE_DISMISS` and `DUPLICATE_CONFIRM` actions use existing versioned review revisions, reason/actor audit, and expected-revision conflict handling. Approval and export require a current dismissal when a potential match or limited comparison exists; a confirmed duplicate remains blocked. Reviewer disposition never silently changes financial values.
+- The inbox shows bilingual potential match counts. The detail workbench shows candidate run links, normalized match basis, and date/currency/amount comparisons in English and Persian.
+
+GitHub Actions CI #160 passed at the code head above: backend `78 passed, 1 warning`, Python dependency audit reported no known vulnerabilities, frontend typecheck/unit tests and Node audit passed, performance smoke passed, and production Chromium E2E passed. The browser flow verified same-vendor/invoice-number comparison with differing date/amount, approval blocked until reviewer disposition, concurrent disposition requests yielding one success and one 409, confirmed-duplicate state, cross-tenant duplicate endpoint 404, and tenant inbox isolation.
+
+Synthetic-only screenshots: artifact `invoicemind-browser-e2e-screenshots` (1,985,025 bytes, SHA-256 `ba03c1d61f6803953f33e5010124066037ff900f4685a9592a6f33b756d7ce5b`, retained through 2027-01-12) in [CI #160](https://github.com/MahdiNavaei/NavaInvoiceProof/actions/runs/52549011128).
+
+Limits: exact content hashes are unavailable for uploads predating this feature, and the detector examines at most the latest 500 runs. Those cases are flagged for reviewer disposition and cannot be described as clean automated non-matches. This does not establish fraud, accounting accuracy, live provider inference, Persian OCR, production readiness, or a contrast audit. The PR remains draft for independent review.
