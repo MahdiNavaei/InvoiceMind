@@ -697,8 +697,6 @@ def _extract_number_by_keywords(text: str, keywords: tuple[str, ...]) -> Decimal
     return values[0] if values and all(value == values[0] for value in values) else None
 
 
-def _has_table_hints(
-
 def _has_table_hints(text: str, filename: str) -> bool:
     low_text = text.lower() if text else ""
     low_name = filename.lower()
