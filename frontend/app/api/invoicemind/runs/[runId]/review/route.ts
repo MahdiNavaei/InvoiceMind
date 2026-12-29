@@ -6,10 +6,10 @@ function apiBaseUrl(): string {
   return process.env.INVOICEMIND_API_BASE_URL || "http://localhost:8000";
 }
 async function proxy(request: NextRequest, runId: string, method: "GET" | "POST") {
-  const token = sessionTokenFromRequest(request);
-  if (!token) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const csrf = method === "POST" ? rejectCrossOriginMutation(request) : null;
   if (csrf) return csrf;
+  const token = sessionTokenFromRequest(request);
+  if (!token) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const body = method === "POST" ? await readBoundedText(request, 64 * 1024) : undefined;
   if (body === null) return NextResponse.json({ error: "Review request is too large." }, { status: 413 });
   if (method === "POST") {

@@ -125,3 +125,8 @@ CI run #120 reached the correct synthetic run detail URL and found a client-side
 ### Run detail crash fixed
 
 CI run #121 reported React error #31 on the real synthetic invoice detail page. The decision version table rendered the nested configuration hash object as a React child. Run detail now serializes non-scalar metadata values into readable JSON text before rendering version/threshold table cells. This is a product bug found by the browser acceptance journey; run #122 will recheck the full flow.
+
+
+### Cross-origin review test
+
+CI run #122 reached review and approval, then the cross-origin review assertion observed 401 because the review proxy checked for a session before applying its origin guard. The review route now rejects cross-origin requests before session lookup, consistently returning 403 for a forged origin. The test remains unauthenticated in the API client, so it exercises the origin guard directly. The detail, evidence, and correction portions ran before this assertion; approval/export and screenshots remain unverified.
