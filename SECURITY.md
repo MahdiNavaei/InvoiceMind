@@ -1,13 +1,13 @@
 # Security Policy
 
-This document describes how to report security vulnerabilities for **InvoiceMind** and what to expect from the response process.
+This document describes how to report security vulnerabilities for **Dibiran** and what to expect from the response process.
 
 ## Supported Versions
 
 | Version | Supported |
 | --- | --- |
 | `main` (latest commit) | Yes |
-| Latest tagged release (`v0.x`) | Yes |
+| Current local preview | Best effort; not intended for production |
 | Older releases | No |
 
 ## Reporting a Vulnerability
@@ -15,7 +15,7 @@ This document describes how to report security vulnerabilities for **InvoiceMind
 Please report vulnerabilities privately.
 
 1. Preferred: GitHub private advisory  
-   `https://github.com/MahdiNavaei/InvoiceMind/security/advisories/new`
+   `https://github.com/MahdiNavaei/Dibiran/security/advisories/new`
 2. Fallback: Contact maintainer privately via GitHub profile  
    `https://github.com/MahdiNavaei`
 
