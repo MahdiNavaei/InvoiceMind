@@ -7,10 +7,11 @@ from app.services.extraction import (
 )
 
 
-def test_run_ocr_fallback_and_extract_invoice_schema():
+def test_missing_ocr_provider_does_not_invent_document_text_or_invoice_values():
     ocr = run_ocr("non_existing_invoice.png")
-    assert ocr.provider in {"deterministic_fallback", "plain_text_reader", "tesseract"}
-    assert ocr.text
+    assert ocr.provider == "unavailable"
+    assert ocr.text == ""
+    assert ocr.confidence == 0.0
 
     extracted = run_structured_extraction(
         text=ocr.text,
@@ -19,10 +20,45 @@ def test_run_ocr_fallback_and_extract_invoice_schema():
         file_path=None,
         ocr_confidence=ocr.confidence,
     )
+    assert extracted.provider == "deterministic_rules"
+    assert extracted.model_name
+    assert extracted.confidence == 0.0
     assert extracted.result["schema_version"] == "invoice_v1"
-    assert extracted.result["currency"] == "IRR"
-    assert extracted.result["vendor_name"]
-    assert extracted.result["invoice_no"]
+    assert extracted.result["currency"] is None
+    assert extracted.result["vendor_name"] is None
+    assert extracted.result["invoice_no"] is None
+    assert extracted.result["invoice_date"] is None
+    assert extracted.result["subtotal"] is None
+    assert extracted.result["tax"] is None
+    assert extracted.result["total"] is None
+    assert all(not evidence for evidence in extracted.result["field_evidence"].values())
+
+
+def test_rule_extraction_keeps_only_source_values_and_field_quotes():
+    text = (
+        "Vendor: Northwind Supplies\n"
+        "Invoice No: NW-204\n"
+        "Invoice Date: 2026-02-09\n"
+        "Subtotal: 100.00 USD\n"
+        "Tax: 8.00 USD\n"
+        "Total: 108.00 USD"
+    )
+    extracted = run_structured_extraction(
+        text=text,
+        filename="invoice.pdf",
+        language="en",
+        file_path=None,
+        ocr_confidence=0.99,
+    )
+    assert extracted.result["vendor_name"] == "Northwind Supplies"
+    assert extracted.result["invoice_no"] == "NW-204"
+    assert extracted.result["invoice_date"] == "2026-02-09"
+    assert extracted.result["total"] == 108.0
+    assert extracted.result["currency"] == "USD"
+    assert extracted.confidence == 0.0
+    assert extracted.result["field_evidence"]["total"] == [
+        {"page": 1, "snippet": "Total: 108.00 USD"}
+    ]
 
 
 def test_validate_and_quality_gate_flags_needs_review_on_low_confidence():
