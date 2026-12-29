@@ -20,13 +20,13 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
   const [value, setValue] = useState(String(result.total ?? ""));
   const [pageNumber, setPageNumber] = useState(pages?.[0]?.page ?? 1);
   const [quote, setQuote] = useState("");
-  const [poReference, setPoReference] = useState("");
-  const [poCurrency, setPoCurrency] = useState("USD");
-  const [poCurrencyUnit, setPoCurrencyUnit] = useState("USD");
-  const [poLines, setPoLines] = useState([{ line_number: "1", description: "", quantity: "", unit_price: "", amount: "" }]);
-  const [grReference, setGrReference] = useState("");
-  const [grPoReference, setGrPoReference] = useState("");
-  const [receiptLines, setReceiptLines] = useState([{ purchase_order_line_number: "1", received_quantity: "" }]);
+  const [poReference, setPoReference] = useState(savedPo?.reference || "");
+  const [poCurrency, setPoCurrency] = useState(savedPo?.currency || "USD");
+  const [poCurrencyUnit, setPoCurrencyUnit] = useState(savedPo?.currency_unit || "USD");
+  const [poLines, setPoLines] = useState(savedPo?.lines?.map((x) => ({ line_number: String(x.line_number), description: x.description, quantity: x.quantity, unit_price: x.unit_price, amount: x.amount })) || [{ line_number: "1", description: "", quantity: "", unit_price: "", amount: "" }]);
+  const [grReference, setGrReference] = useState(savedGr?.reference || "");
+  const [grPoReference, setGrPoReference] = useState(savedGr?.purchase_order_reference || "");
+  const [receiptLines, setReceiptLines] = useState(savedGr?.lines?.map((x) => ({ purchase_order_line_number: String(x.purchase_order_line_number), received_quantity: x.received_quantity })) || [{ purchase_order_line_number: "1", received_quantity: "" }]);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -34,6 +34,9 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
   const evidence = (result.field_evidence || {}) as Record<string, Evidence[]>;
   const fields = ["vendor_name", "buyer_name", "invoice_no", "invoice_date", "subtotal", "tax", "discount", "total", "currency", "currency_unit"];
   const currentPage = useMemo(() => pages?.find((item) => item.page === pageNumber), [pages, pageNumber]);
+  const savedReconciliation = (result._reconciliation || {}) as { records?: { purchase_order?: { reference?: string; currency?: string; currency_unit?: string; lines?: Array<{ line_number: number; description: string; quantity: string; unit_price: string; amount: string }> }; goods_receipt?: { reference?: string; purchase_order_reference?: string; lines?: Array<{ purchase_order_line_number: number; received_quantity: string }> } } };
+  const savedPo = savedReconciliation.records?.purchase_order;
+  const savedGr = savedReconciliation.records?.goods_receipt;
   const currentRevision = history?.length ? history[history.length - 1].revision : 0;
   const rolesSet = new Set(roles);
   const canCorrect = rolesSet.has("Admin") || rolesSet.has("Reviewer");
@@ -187,10 +190,13 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
                 onChange={(event) => setPoLines((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: event.target.value } : row))} />
             </div>)}
           </div>)}
-          <button className="btn ghost" type="button" disabled={busy || poLines.length >= 100}
-            onClick={() => setPoLines((rows) => [...rows, { line_number: String(rows.length + 1), description: "", quantity: "", unit_price: "", amount: "" }])}>
-            {fa ? "افزودن ردیف سفارش" : "Add purchase order line"}
-          </button>
+          <div className="inline-actions">
+            <button className="btn ghost" type="button" disabled={busy || poLines.length >= 100}
+              onClick={() => setPoLines((rows) => [...rows, { line_number: String(rows.length + 1), description: "", quantity: "", unit_price: "", amount: "" }])}>
+              {fa ? "افزودن ردیف سفارش" : "Add purchase order line"}
+            </button>
+            {poLines.length > 1 ? <button className="btn ghost" type="button" disabled={busy} onClick={() => setPoLines((rows) => rows.slice(0, -1))}>{fa ? "حذف آخرین ردیف سفارش" : "Remove last PO line"}</button> : null}
+          </div>
           <div className="grid-2">
             <div className="field"><label htmlFor="gr-reference">{fa ? "شماره رسید کالا" : "Goods receipt reference"}</label><input id="gr-reference" value={grReference} onChange={(event) => setGrReference(event.target.value)} /></div>
             <div className="field"><label htmlFor="gr-po-reference">{fa ? "شماره سفارش مرتبط" : "Receipt purchase order reference"}</label><input id="gr-po-reference" value={grPoReference} onChange={(event) => setGrPoReference(event.target.value)} /></div>
@@ -208,10 +214,13 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
                 onChange={(event) => setReceiptLines((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, received_quantity: event.target.value } : row))} />
             </div>
           </div>)}
-          <button className="btn ghost" type="button" disabled={busy || receiptLines.length >= 100}
-            onClick={() => setReceiptLines((rows) => [...rows, { purchase_order_line_number: String(rows.length + 1), received_quantity: "" }])}>
-            {fa ? "افزودن ردیف رسید" : "Add goods receipt line"}
-          </button>
+          <div className="inline-actions">
+            <button className="btn ghost" type="button" disabled={busy || receiptLines.length >= 100}
+              onClick={() => setReceiptLines((rows) => [...rows, { purchase_order_line_number: String(rows.length + 1), received_quantity: "" }])}>
+              {fa ? "افزودن ردیف رسید" : "Add goods receipt line"}
+            </button>
+            {receiptLines.length > 1 ? <button className="btn ghost" type="button" disabled={busy} onClick={() => setReceiptLines((rows) => rows.slice(0, -1))}>{fa ? "حذف آخرین ردیف رسید" : "Remove last receipt line"}</button> : null}
+          </div>
           <button className="btn secondary" type="button" disabled={busy} onClick={() => send("RECONCILE")}>{fa ? "ثبت و اجرای تطبیق" : "Require and run reconciliation"}</button>
         </> : null}
         {(() => {

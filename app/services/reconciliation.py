@@ -45,6 +45,9 @@ def _snapshot(invoice: dict) -> dict:
         "line_items_parse_issues": invoice.get("line_items_parse_issues"),
         "currency": invoice.get("currency"),
         "currency_unit": invoice.get("currency_unit"),
+        "subtotal": invoice.get("subtotal"), "tax": invoice.get("tax"),
+        "discount": invoice.get("discount"), "total": invoice.get("total"),
+        "field_evidence": invoice.get("field_evidence"),
     }
 
 
@@ -66,6 +69,17 @@ def _evidenced(invoice: dict, index: int, field: str, value: Any) -> bool:
         if expected_number is not None and any(_decimal(token) == expected_number for token in _NUM.findall(quote)):
             return True
     return False
+
+
+def _field_evidenced(invoice: dict, field: str, value: Any) -> bool:
+    rows = invoice.get("field_evidence")
+    entries = rows.get(field) if isinstance(rows, dict) else None
+    expected = _decimal(str(value)) if value is not None else None
+    return expected is not None and isinstance(entries, list) and any(
+        isinstance(row, dict) and isinstance(row.get("snippet", row.get("quote")), str)
+        and any(_decimal(token) == expected for token in _NUM.findall(row.get("snippet", row.get("quote"))))
+        for row in entries
+    )
 
 
 def reconciliation_blockers(invoice: dict) -> list[str]:
@@ -109,6 +123,17 @@ def reconcile_invoice(invoice: dict, po: Any, receipt: Any) -> dict:
     if invoice.get("line_items_parse_issues"):
         result["issues"] = ["invoice_line_items_parse_incomplete"]
         return result
+    monetary = {}
+    for field in ("subtotal", "tax", "discount", "total"):
+        value = invoice.get(field)
+        amount = _decimal(str(value)) if value is not None else None
+        if amount is None or amount < 0 or not _field_evidenced(invoice, field, value):
+            result["issues"] = ["invoice_document_amount_evidence_missing_or_invalid"]
+            return result
+        monetary[field] = amount
+    if monetary["total"] != monetary["subtotal"] - monetary["discount"] + monetary["tax"]:
+        result["status"], result["issues"] = "MISMATCH", ["invoice_document_amount_arithmetic_mismatch"]
+        return result
     if receipt.purchase_order_reference != po.reference:
         result["status"], result["issues"] = "MISMATCH", ["purchase_order_reference_mismatch"]
         return result
@@ -138,6 +163,7 @@ def reconcile_invoice(invoice: dict, po: Any, receipt: Any) -> dict:
             result["issues"] = ["goods_receipt_quantity_invalid"]
             return result
     full = 0
+    line_amounts: list[Decimal] = []
     insufficient = False
     invoice_descriptions = [_key(line.get("description")) for line in invoice_lines if isinstance(line, dict)]
     description_counts = {description: invoice_descriptions.count(description) for description in set(invoice_descriptions) if description}
@@ -190,6 +216,7 @@ def reconcile_invoice(invoice: dict, po: Any, receipt: Any) -> dict:
                 issues.append("invoice_quantity_exceeds_order")
             if ip != op or ia != iq * op:
                 issues.append("invoice_price_or_amount_differs_from_order")
+            line_amounts.append(ia)
             if rq < iq:
                 issues.append("received_quantity_below_invoice_quantity")
             if rq > oq:
@@ -202,8 +229,10 @@ def reconcile_invoice(invoice: dict, po: Any, receipt: Any) -> dict:
             result["lines"].append(out)
     if insufficient:
         result["status"] = "INSUFFICIENT_EVIDENCE"
-    elif full == len(invoice_lines):
+    elif full == len(invoice_lines) and sum(line_amounts, Decimal("0")) == monetary["subtotal"]:
         result["status"] = "FULL_MATCH"
+    elif full == len(invoice_lines):
+        result["status"], result["issues"] = "MISMATCH", ["invoice_line_subtotal_mismatch"]
     elif full:
         result["status"] = "PARTIAL"
     else:

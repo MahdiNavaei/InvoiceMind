@@ -119,7 +119,7 @@ async function screenshot(page, name, width, height, expectedDir) {
         "Vendor: Example Supply",
         "Invoice No: EX-E2E-100",
         "Invoice Date: 2026-03-14",
-        "Item: Widget A | Quantity: 2 | Unit Price: 10.00 | Amount: 20.00",
+        "Item: Widget A | Quantity: 10 | Unit Price: 10.00 | Amount: 100.00",
         "Subtotal: 100.00 USD",
         "Tax: 25.50 USD",
         "Total: 125.50 USD",
@@ -232,13 +232,13 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.getByLabel("Order currency").fill("USD");
     await reviewerPage.getByLabel("Amount unit").fill("USD");
     await reviewerPage.getByLabel("PO line description 1").fill("Widget A");
-    await reviewerPage.getByLabel("Ordered quantity 1").fill("2");
+    await reviewerPage.getByLabel("Ordered quantity 1").fill("10");
     await reviewerPage.getByLabel("PO unit price 1").fill("10.00");
-    await reviewerPage.getByLabel("PO line amount 1").fill("20.00");
+    await reviewerPage.getByLabel("PO line amount 1").fill("100.00");
     await reviewerPage.getByLabel("Goods receipt reference").fill("GR-E2E-100");
     await reviewerPage.getByLabel("Receipt purchase order reference").fill("PO-E2E-100");
     await reviewerPage.getByLabel("Receipt PO line number 1").fill("1");
-    await reviewerPage.getByLabel("Received quantity 1").fill("2");
+    await reviewerPage.getByLabel("Received quantity 1").fill("10");
     await reviewerPage.getByLabel("Reason for action").fill("Compared synthetic invoice against reviewer-entered PO and receipt");
     await reviewerPage.getByRole("button", { name: "Require and run reconciliation" }).click();
     await reviewerPage.getByText("Revision 8 saved.").waitFor({ timeout: 8000 });

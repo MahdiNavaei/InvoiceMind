@@ -13,10 +13,10 @@ def invoice(lines=None):
     return {"currency": "USD", "currency_unit": "USD", "line_items": lines, "field_evidence": evidence}
 
 
-def records(*, price="10.00", amount="50.00", received="2", receipt_po="PO-10"):
+def records(*, price="10.00", amount="50.00", received="2", receipt_po="PO-10", quantity="5"):
     po = SimpleNamespace(reference="PO-10", currency="USD", currency_unit="USD",
-        lines=[SimpleNamespace(line_number=1, description="Widget A", quantity="5", unit_price=price, amount=amount)],
-        model_dump=lambda **_: {"reference":"PO-10","currency":"USD","currency_unit":"USD","lines":[{"line_number":1,"description":"Widget A","quantity":"5","unit_price":price,"amount":amount}]})
+        lines=[SimpleNamespace(line_number=1, description="Widget A", quantity=quantity, unit_price=price, amount=amount)],
+        model_dump=lambda **_: {"reference":"PO-10","currency":"USD","currency_unit":"USD","lines":[{"line_number":1,"description":"Widget A","quantity":quantity,"unit_price":price,"amount":amount}]})
     gr = SimpleNamespace(reference="GR-10", purchase_order_reference=receipt_po,
         lines=[SimpleNamespace(purchase_order_line_number=1, received_quantity=received)],
         model_dump=lambda **_: {"reference":"GR-10","purchase_order_reference":receipt_po,"lines":[{"purchase_order_line_number":1,"received_quantity":received}]})
