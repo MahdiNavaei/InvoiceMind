@@ -61,9 +61,9 @@ def _create_completed_run(admin_headers: dict) -> str:
 
 
 def test_governance_endpoints_and_export_rbac():
-    admin = auth_header("admin", "admin123")
-    viewer = auth_header("viewer", "viewer123")
-    auditor = auth_header("auditor", "audit123")
+    admin = auth_header("admin", "Test-admin-password-2026")
+    viewer = auth_header("viewer", "Test-viewer-password-2026")
+    auditor = auth_header("auditor", "Test-auditor-password-2026")
 
     denied = client.get("/v1/audit/verify", headers=viewer)
     assert denied.status_code == 403
