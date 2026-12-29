@@ -1,0 +1,39 @@
+# Release ledger
+
+## Checkpoint — OCR transport, sessions, and review gate
+
+- Branch: `release/invoicemind-v1.0`
+- Checkpoint commit before ledger update: `032ab7359050e957880fd45f85248067b8a22172`
+- Based on: `38de3cbff062fb72d59fc688de15cb3a8ac8275a`
+- Draft PR: #1 (not merged)
+
+### Implemented
+
+- Tesseract checks installed language packs before OCR. Missing requested languages are reported as degraded, with the effective and missing language sets; a degraded OCR run is routed to review.
+- Local Ollama/OpenAI-compatible calls disable ambient proxies and redirects, stream with a configured response byte cap, and require complete output and exact requested model identity.
+- Replaced hardcoded application accounts with database-backed users, PBKDF2-SHA256 password hashes, signed database-revocable sessions, configurable bootstrap accounts, and tenant-scoped user creation.
+- Added reviewer correction/approval/rejection revisions with reason, actor, expected revision, and exact quote span validation. Exports require the latest persisted revision to be explicitly approved.
+- Tenant-filtered audit event listing. Updated integration fixtures to use explicit disposable accounts; load tests now require an environment-provided password, supplied only by the CI perf job.
+
+### Verified
+
+GitHub Actions run #85 at `032ab7359050e957880fd45f85248067b8a22172` completed successfully:
+
+- Backend: 63 passed, 1 warning.
+- Python dependency audit: no known vulnerabilities found.
+- Frontend: install, typecheck, tests, and Node dependency audit passed.
+- Performance smoke: upload and run-lifecycle scenarios passed.
+
+The successful run confirms automated tests and synthetic CI flows only. It does not establish live provider inference or Persian OCR availability.
+
+### Remaining checks and limits
+
+- Available Tesseract packs depend on the deployment host. The prior independent runtime observation found only `eng` and `osd`; Persian OCR remains unverified there and is explicitly degraded when `fas` is requested but absent.
+- Live Ollama/OpenAI-compatible model execution was not performed; no remote provider calls were made.
+- Automated tests cover logout revocation, password hashing, cross-tenant document/run/review/export denial, and the approval-only export gate. Full persistent correction → approval → export API flow, concurrent reviewer race behavior, and tenant-scoped audit event assertions still need dedicated end-to-end coverage.
+- Local image OCR has an English synthetic test. Scanned/image-only PDFs, XLSX extraction, and Persian OCR remain unsupported or unverified and must not be presented as working capabilities.
+- Do not merge or create a release until Yara’s independent review and the remaining release gates are complete.
+
+### Next work package
+
+Add persistent reviewer workflow end-to-end tests (evidence correction, stale revision conflict, approval, subsequent correction invalidating export, rejection, and tenant audit isolation). Then inspect deployment bootstrap and upload-format boundaries. Keep the PR draft.
