@@ -55,7 +55,21 @@ INVOICE_OUTPUT_SCHEMA: dict[str, Any] = {
                 },
             },
         },
-        "field_evidence": {"type": "object"},
+        "field_evidence": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["field", "page", "quote", "start", "end"],
+                "properties": {
+                    "field": {"type": "string"},
+                    "page": {"type": "integer"},
+                    "quote": {"type": "string"},
+                    "start": {"type": "integer"},
+                    "end": {"type": "integer"},
+                },
+            },
+        },
     },
 }
 
