@@ -72,3 +72,27 @@ def test_export_api_rejects_review_required_run(monkeypatch):
 
     assert exc.value.status_code == 409
     assert exc.value.detail == "Run must be approved before export"
+
+def test_export_api_allows_an_approved_run(monkeypatch):
+    run = SimpleNamespace(
+        id="run-approved",
+        tenant_id="tenant-1",
+        status="SUCCESS",
+        review_decision="AUTO_APPROVED",
+        result_json='{"total": 108}',
+    )
+    exported = []
+    monkeypatch.setattr(runs, "get_run", lambda *_args, **_kwargs: run)
+    monkeypatch.setattr(runs, "append_audit_event", lambda *args, **kwargs: exported.append((args, kwargs)))
+
+    response = runs.export_run_output(
+        "run-approved",
+        db=object(),
+        user={"tenant_id": "tenant-1", "username": "approver", "roles": ["Approver"]},
+        accept_language=None,
+    )
+
+    assert response.status == "SUCCESS"
+    assert response.review_decision == "AUTO_APPROVED"
+    assert response.result == {"total": 108}
+    assert len(exported) == 1
