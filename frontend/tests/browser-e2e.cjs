@@ -274,7 +274,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.getByLabel("Reason for action").fill("Same vendor and number, but source amount and date differ");
     await reviewerPage.getByRole("button", { name: "Confirm duplicate" }).click();
     await reviewerPage.getByText("Revision 1 saved.").waitFor({ timeout: 8000 });
-    await reviewerPage.getByText("DUPLICATE_CONFIRMED").waitFor();
+    await reviewerPage.getByText("DUPLICATE_CONFIRMED", { exact: true }).first().waitFor();
     await approverPage.goto(baseUrl + duplicateDetailPath);
     await approverPage.getByText("Export is not ready yet").waitFor({ timeout: 8000 });
 
