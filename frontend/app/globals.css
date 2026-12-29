@@ -734,3 +734,34 @@ code {
     padding: 12px;
   }
 }
+
+
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: clamp(16px, 4vw, 48px);
+}
+.login-card {
+  width: min(440px, 100%);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  padding: clamp(22px, 5vw, 36px);
+}
+.login-card h1 { margin: 8px 0; font-size: clamp(26px, 5vw, 34px); }
+.login-card form { margin-top: 22px; }
+.login-submit { width: 100%; min-height: 44px; }
+.form-error {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border: 1px solid #f0b0b0;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.logout-button { width: 100%; }
+.btn:focus-visible, .nav-link:focus-visible, .lang-chip:focus-visible {
+  outline: 3px solid #0f766e;
+  outline-offset: 3px;
+}
