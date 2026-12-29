@@ -53,7 +53,7 @@ def test_export_api_rejects_review_required_run(monkeypatch):
         review_decision="NEEDS_REVIEW",
         result_json='{"total": 108}',
     )
-    monkeypatch.setattr(runs, "get_run", lambda *_args, **_kwargs: run)
+    monkeypatch.setattr(runs, "get_run", lambda *_args, **_kwargs: run)\n    monkeypatch.setattr(runs, "_latest_review_revision", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
         runs,
         "append_audit_event",
@@ -71,7 +71,7 @@ def test_export_api_rejects_review_required_run(monkeypatch):
         )
 
     assert exc.value.status_code == 409
-    assert exc.value.detail == "Run must be approved before export"
+    assert exc.value.detail == "Latest review revision must be explicitly approved before export"
 
 def test_export_api_allows_an_approved_run(monkeypatch):
     run = SimpleNamespace(
