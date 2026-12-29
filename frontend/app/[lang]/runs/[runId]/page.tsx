@@ -8,6 +8,12 @@ import { StatusBlock } from "@/components/status-block";
 import { fetchCurrentUser, fetchDocument, fetchReviewHistory, fetchRun, fetchRunExport, fetchRunSource } from "@/lib/api";
 import { Lang, getDict } from "@/lib/i18n";
 
+function displayCell(value: unknown): string {
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (value === null || value === undefined) return "-";
+  return JSON.stringify(value) ?? "-";
+}
+
 export default async function RunDetailPage({
   params
 }: {
@@ -240,7 +246,7 @@ export default async function RunDetailPage({
                     {Object.entries(decisionVersions).map(([key, value]) => (
                       <tr key={key}>
                         <td>{key}</td>
-                        <td>{value}</td>
+                        <td>{displayCell(value)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -260,7 +266,7 @@ export default async function RunDetailPage({
                     {Object.entries(decisionThresholds).map(([key, value]) => (
                       <tr key={key}>
                         <td>{key}</td>
-                        <td>{value}</td>
+                        <td>{displayCell(value)}</td>
                       </tr>
                     ))}
                   </tbody>

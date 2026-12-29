@@ -120,3 +120,8 @@ CI run #119 passed backend/frontend/performance and confirmed source evidence wa
 ### Browser journey: client exception diagnostics
 
 CI run #120 reached the correct synthetic run detail URL and found a client-side application exception after the source readiness and inbox steps. The next run reports browser console and page-error stack details to identify and fix the component crash. No screenshot was generated in #120.
+
+
+### Run detail crash fixed
+
+CI run #121 reported React error #31 on the real synthetic invoice detail page. The decision version table rendered the nested configuration hash object as a React child. Run detail now serializes non-scalar metadata values into readable JSON text before rendering version/threshold table cells. This is a product bug found by the browser acceptance journey; run #122 will recheck the full flow.
