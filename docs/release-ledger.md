@@ -115,3 +115,8 @@ CI run #118 confirmed the first detail page was sometimes rendered before the as
 ### Browser journey: diagnose detail navigation
 
 CI run #119 passed backend/frontend/performance and confirmed source evidence was produced. The UI navigation after the inbox step then failed to render the review heading. The next run logs the final URL and visible page text on this failure to distinguish a login redirect, missing run, or render error.
+
+
+### Browser journey: client exception diagnostics
+
+CI run #120 reached the correct synthetic run detail URL and found a client-side application exception after the source readiness and inbox steps. The next run reports browser console and page-error stack details to identify and fix the component crash. No screenshot was generated in #120.

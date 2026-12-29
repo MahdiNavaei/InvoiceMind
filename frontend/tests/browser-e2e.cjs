@@ -101,6 +101,9 @@ async function screenshot(page, name, width, height, expectedDir) {
 
     const reviewerContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const reviewerPage = await reviewerContext.newPage();
+    const reviewerPageErrors = [];
+    reviewerPage.on("pageerror", (error) => reviewerPageErrors.push(error.stack || error.message));
+    reviewerPage.on("console", (message) => { if (message.type() === "error") reviewerPageErrors.push(message.text()); });
     await login(reviewerPage, ...users.reviewer);
 
     await reviewerPage.goto(baseUrl + "/en/upload");
@@ -131,6 +134,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     } catch (error) {
       console.error("Run detail URL:", reviewerPage.url());
       console.error("Run detail body:", (await reviewerPage.locator("body").innerText()).slice(0, 3000));
+      console.error("Browser errors:", reviewerPageErrors.join("\n---\n"));
       throw error;
     }
     const sourceView = reviewerPage.getByLabel("OCR source text");
