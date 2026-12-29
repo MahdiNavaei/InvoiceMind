@@ -109,3 +109,37 @@ def test_total_mismatch_is_warning_and_maps_to_warn_status():
     assert any(issue["code"] == "TOTAL_MISMATCH" for issue in issues)
     assert status == "WARN"
     assert reasons == ["NON_CRITICAL_VALIDATION_ISSUES"]
+
+
+def test_persian_digits_jalali_date_and_toman_are_preserved():
+    result = run_structured_extraction(
+        text="فروشنده: نمونه\\nشماره فاکتور: ۱۲۳\\nتاریخ فاکتور: ۱۴۰۳/۰۱/۰۲\\nجمع کل: ۱,۲۰۰ تومان",
+        filename="invoice.txt",
+        language="fa",
+        ocr_confidence=1.0,
+    ).result
+    assert result["invoice_no"] == "123"
+    assert result["invoice_date"] == "1403-01-02"
+    assert result["invoice_date_calendar"] == "jalali"
+    assert result["total"] == "1200"
+    assert result["currency"] == "IRR"
+    assert result["currency_unit"] == "toman"
+
+
+def test_mixed_currency_and_missing_amount_are_not_resolved_by_guessing():
+    mixed = run_structured_extraction(
+        text="Total: 10 USD\\nAmount: 100 toman",
+        filename="invoice.txt",
+        language="mixed",
+        ocr_confidence=1.0,
+    ).result
+    assert mixed["currency"] is None
+    assert mixed["currency_unit"] is None
+
+    missing = run_structured_extraction(
+        text="Vendor: Example Supply\\nInvoice No: EX-9",
+        filename="invoice.txt",
+        language="en",
+        ocr_confidence=1.0,
+    ).result
+    assert missing["total"] is None
