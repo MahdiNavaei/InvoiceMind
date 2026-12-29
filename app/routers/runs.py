@@ -204,8 +204,11 @@ def export_run_output(
     run = get_run(db, run_id, tenant_id=user["tenant_id"])
     if not run:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=t("run_not_found", lang))
-    if run.status not in {"SUCCESS", "WARN", "NEEDS_REVIEW"}:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Run is not finalized for export")
+    if run.status not in {"SUCCESS", "WARN"} or run.review_decision not in {"AUTO_APPROVED", "APPROVED"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Run must be approved before export",
+        )
 
     append_audit_event(
         "run_exported",
