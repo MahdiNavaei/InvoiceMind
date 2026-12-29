@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import json
+import re
+from decimal import Decimal, InvalidOperation
+
+from sqlalchemy.exc import IntegrityError
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
@@ -10,6 +14,7 @@ from app.config import settings
 from app.database import get_db
 from app.i18n import pick_lang, t
 from app.metrics import metrics
+from app.models import ReviewRevision
 from app.orchestrator import process_run
 from app.repositories import (
     count_runs_by_status,
@@ -21,7 +26,15 @@ from app.repositories import (
     list_run_stages,
     update_run_status,
 )
-from app.schemas import CancelResponse, RunCreateResponse, RunExportResponse, RunOut, RunStageOut
+from app.schemas import (
+    CancelResponse,
+    ReviewRequest,
+    ReviewRevisionOut,
+    RunCreateResponse,
+    RunExportResponse,
+    RunOut,
+    RunStageOut,
+)
 from app.security import require_roles
 
 router = APIRouter(prefix="/v1", tags=["runs"])
@@ -193,6 +206,232 @@ def replay_run(
     return RunCreateResponse(run_id=run.id, status=run.status, message=message)
 
 
+
+def _latest_review_revision(db: Session, *, run_id: str, tenant_id: str) -> ReviewRevision | None:
+    return (
+        db.query(ReviewRevision)
+        .filter(ReviewRevision.run_id == run_id, ReviewRevision.tenant_id == tenant_id)
+        .order_by(ReviewRevision.revision_number.desc())
+        .first()
+    )
+
+
+def _revision_result(db: Session, revision: ReviewRevision | None, run) -> dict:
+    if revision:
+        return json.loads(revision.result_json)
+    return json.loads(run.result_json or "{}")
+
+
+def _source_pages_for_run(run_id: str) -> list[dict]:
+    payload = load_run_artifact(run_id, "ocr_meta.json")
+    if not payload:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Source evidence is unavailable")
+    try:
+        metadata = json.loads(payload.decode("utf-8"))
+        pages = metadata["details"]["pages"]
+    except (UnicodeDecodeError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Source evidence is invalid") from exc
+    if not isinstance(pages, list):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Source evidence is invalid")
+    return pages
+
+
+def _normalise_digits(value: str) -> str:
+    return value.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+
+
+def _correction_supported(field_name: str, value: str, quote: str) -> bool:
+    normalized_quote = _normalise_digits(quote).casefold()
+    expected = _normalise_digits(value).strip().casefold()
+    if expected in normalized_quote:
+        return True
+    if field_name in {"currency", "currency_unit"}:
+        if expected in {"irr", "rial", "rials"}:
+            return bool(re.search(r"ریال|\brials?\b|\birr\b", normalized_quote))
+        if expected in {"toman", "tomans"}:
+            return bool(re.search(r"تومان|\btomans?\b", normalized_quote))
+        return False
+    if field_name == "invoice_date_calendar":
+        return (expected == "jalali" and bool(re.search(r"(?<!\d)1[34]\d{2}[/-]\d", normalized_quote))) or (
+            expected == "gregorian" and bool(re.search(r"(?<!\d)(?:19|20)\d{2}[/-]\d", normalized_quote))
+        )
+    try:
+        number = Decimal(expected.replace(",", ""))
+    except InvalidOperation:
+        return False
+    if not number.is_finite():
+        return False
+    for token in re.findall(r"[-+]?\d[\d,]*(?:\.\d+)?", normalized_quote):
+        try:
+            if Decimal(token.replace(",", "")) == number:
+                return True
+        except InvalidOperation:
+            continue
+    return False
+
+
+def _apply_review_corrections(result: dict, corrections, pages: list[dict]) -> dict:
+    updated = json.loads(json.dumps(result, ensure_ascii=False))
+    evidence = updated.setdefault("field_evidence", {})
+    page_map = {int(page.get("page", index + 1)): str(page.get("text") or "") for index, page in enumerate(pages)}
+    money_fields = {"subtotal", "tax", "discount", "total"}
+    allowed_fields = {
+        "vendor_name", "buyer_name", "invoice_no", "invoice_date", "invoice_date_calendar",
+        "subtotal", "tax", "discount", "total", "currency", "currency_unit",
+    }
+    for field_name, correction in corrections.items():
+        if field_name not in allowed_fields:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Unsupported correction field: {field_name}")
+        source_text = page_map.get(correction.page)
+        if source_text is None or correction.end <= correction.start or source_text[correction.start:correction.end] != correction.quote:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Evidence span is invalid for {field_name}")
+        value = correction.value
+        if value is not None:
+            value = value.strip()
+            if not value:
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Correction value is empty: {field_name}")
+            if field_name in money_fields:
+                try:
+                    number = Decimal(value.replace(",", ""))
+                except InvalidOperation as exc:
+                    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Invalid decimal: {field_name}") from exc
+                if not number.is_finite():
+                    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Invalid decimal: {field_name}")
+                value = format(number, "f").rstrip("0").rstrip(".") if "." in format(number, "f") else format(number, "f")
+            if not _correction_supported(field_name, value, correction.quote):
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Evidence does not support {field_name}")
+        updated[field_name] = value
+        evidence[field_name] = [{
+            "page": correction.page,
+            "snippet": correction.quote,
+            "region": {"kind": "text_span", "start": correction.start, "end": correction.end},
+        }]
+    return updated
+
+
+@router.get("/runs/{run_id}/review", response_model=list[ReviewRevisionOut])
+def list_review_revisions(
+    run_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles("Admin", "Reviewer", "Approver", "Auditor")),
+):
+    run = get_run(db, run_id, tenant_id=user["tenant_id"])
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    revisions = (
+        db.query(ReviewRevision)
+        .filter(ReviewRevision.run_id == run_id, ReviewRevision.tenant_id == user["tenant_id"])
+        .order_by(ReviewRevision.revision_number.asc())
+        .all()
+    )
+    return [
+        ReviewRevisionOut(
+            revision=row.revision_number,
+            action=row.action,
+            actor=row.actor,
+            reason=row.reason,
+            result=json.loads(row.result_json),
+            created_at=row.created_at,
+        )
+        for row in revisions
+    ]
+
+
+@router.post("/runs/{run_id}/review", response_model=ReviewRevisionOut)
+def review_run(
+    run_id: str,
+    payload: ReviewRequest,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles("Admin", "Reviewer", "Approver")),
+):
+    run = get_run(db, run_id, tenant_id=user["tenant_id"])
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    if run.status not in {"SUCCESS", "WARN", "NEEDS_REVIEW", "REJECTED"} or not run.result_json:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Run has no reviewable result")
+
+    action = payload.action.strip().upper()
+    if action not in {"CORRECT", "APPROVE", "REJECT"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unsupported review action")
+    roles = set(user["roles"])
+    if action == "CORRECT" and not roles.intersection({"Admin", "Reviewer"}):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Reviewer role required")
+    if action == "APPROVE" and not roles.intersection({"Admin", "Approver"}):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Approver role required")
+    if action == "REJECT" and not roles.intersection({"Admin", "Reviewer", "Approver"}):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Reviewer or approver role required")
+    if action == "CORRECT" and not payload.corrections:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Corrections are required")
+    if action != "CORRECT" and payload.corrections:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="This action cannot include corrections")
+    if len(payload.corrections) > 50:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Too many corrected fields")
+
+    latest = _latest_review_revision(db, run_id=run_id, tenant_id=user["tenant_id"])
+    current_revision = latest.revision_number if latest else 0
+    if payload.expected_revision != current_revision:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"expected_revision": payload.expected_revision, "current_revision": current_revision})
+    result = _revision_result(db, latest, run)
+    if action == "CORRECT":
+        result = _apply_review_corrections(result, payload.corrections, _source_pages_for_run(run_id))
+        stored_action = "CORRECTED"
+    elif action == "APPROVE":
+        stored_action = "APPROVED"
+    else:
+        stored_action = "REJECTED"
+
+    revision = ReviewRevision(
+        run_id=run.id,
+        tenant_id=run.tenant_id,
+        revision_number=current_revision + 1,
+        action=stored_action,
+        actor=user["username"],
+        reason=payload.reason.strip(),
+        result_json=json.dumps(result, ensure_ascii=False),
+    )
+    db.add(revision)
+    try:
+        if stored_action == "CORRECTED":
+            run.result_json = json.dumps(result, ensure_ascii=False)
+            run.review_decision = "NEEDS_REVIEW"
+            run.status = "NEEDS_REVIEW"
+        elif stored_action == "APPROVED":
+            run.result_json = json.dumps(result, ensure_ascii=False)
+            run.review_decision = "APPROVED"
+            run.status = "WARN" if run.validation_issues_json and json.loads(run.validation_issues_json) else "SUCCESS"
+        else:
+            run.result_json = json.dumps(result, ensure_ascii=False)
+            run.review_decision = "REJECTED"
+            run.status = "REJECTED"
+        run.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(revision)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Review revision changed concurrently") from exc
+
+    append_audit_event(
+        "run_reviewed",
+        run_id=run.id,
+        payload={
+            "tenant_id": run.tenant_id,
+            "actor": user["username"],
+            "action": stored_action,
+            "revision": revision.revision_number,
+            "reason": revision.reason,
+            "corrected_fields": sorted(payload.corrections),
+        },
+    )
+    return ReviewRevisionOut(
+        revision=revision.revision_number,
+        action=revision.action,
+        actor=revision.actor,
+        reason=revision.reason,
+        result=result,
+        created_at=revision.created_at,
+    )
+
+
 @router.get("/runs/{run_id}/export", response_model=RunExportResponse)
 def export_run_output(
     run_id: str,
@@ -204,10 +443,11 @@ def export_run_output(
     run = get_run(db, run_id, tenant_id=user["tenant_id"])
     if not run:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=t("run_not_found", lang))
-    if run.status not in {"SUCCESS", "WARN"} or run.review_decision not in {"AUTO_APPROVED", "APPROVED"}:
+    latest = _latest_review_revision(db, run_id=run.id, tenant_id=user["tenant_id"])
+    if run.status not in {"SUCCESS", "WARN"} or not latest or latest.action != "APPROVED":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Run must be approved before export",
+            detail="Latest review revision must be explicitly approved before export",
         )
 
     append_audit_event(
@@ -220,5 +460,5 @@ def export_run_output(
             "status": run.status,
         },
     )
-    result_payload = json.loads(run.result_json) if run.result_json else None
-    return RunExportResponse(run_id=run.id, status=run.status, review_decision=run.review_decision, result=result_payload)
+    result_payload = json.loads(latest.result_json)
+    return RunExportResponse(run_id=run.id, status=run.status, review_decision=latest.action, result=result_payload)
