@@ -87,7 +87,7 @@ jobs:
       INVOICEMIND_STORAGE_ROOT: ./browser-e2e-storage
       INVOICEMIND_JWT_SECRET: browser-e2e-only-secret-please-rotate-2026
       INVOICEMIND_OCR_LANGUAGES: eng
-      INVOICEMIND_BOOTSTRAP_USERS_JSON: '[{"username":"e2e-reviewer","password":"E2e-reviewer-password-2026","tenant_id":"default","roles":["Reviewer"]},{"username":"e2e-approver","password":"E2e-reviewer-password-2026","tenant_id":"default","roles":["Approver"]},{"username":"e2e-viewer","password":"E2e-reviewer-password-2026","tenant_id":"default","roles":["Viewer"]},{"username":"e2e-other","password":"E2e-reviewer-password-2026","tenant_id":"tenant-b","roles":["Viewer"]}]'
+      INVOICEMIND_BOOTSTRAP_USERS_JSON: '[{"username":"e2e-reviewer","password":"E2e-reviewer-password-2026","tenant_id":"default","roles":["Reviewer"]},{"username":"e2e-approver","password":"E2e-reviewer-password-2026","tenant_id":"default","roles":["Approver"]},{"username":"e2e-viewer","password":"E2e-reviewer-password-2026","tenant_id":"default","roles":["Viewer"]},{"username":"e2e-other","password":"E2e-reviewer-password-2026","tenant_id":"tenant-b","roles":["Reviewer"]}]'
       INVOICEMIND_API_BASE_URL: http://127.0.0.1:8000
       E2E_BASE_URL: http://127.0.0.1:3000
       E2E_PASSWORD: E2e-reviewer-password-2026
