@@ -108,7 +108,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor({ timeout: 15000 });
     await reviewerPage.getByLabel("OCR source text").getByText("Vendor: Example Supply").waitFor();
 
-    await reviewerPage.getByLabel("Field").selectOption("vendor_name");
+    await reviewerPage.locator("#review-field").selectOption("vendor_name");
     await reviewerPage.getByLabel("Corrected value").fill("Example Supply");
     await reviewerPage.getByLabel("Exact source quote with its field label").fill("Vendor: Example Supply");
     await reviewerPage.getByLabel("Reason for action").fill("Verified vendor on source document");
@@ -145,7 +145,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     await approverPage.reload();
     await approverPage.getByText("Export payload is available for this run.").waitFor({ timeout: 8000 });
     await reviewerPage.reload();
-    await reviewerPage.getByLabel("Field").selectOption("total");
+    await reviewerPage.locator("#review-field").selectOption("total");
     await reviewerPage.getByLabel("Corrected value").fill("125.50");
     await reviewerPage.getByLabel("Exact source quote with its field label").fill("Total: 125.50 USD");
     await reviewerPage.getByLabel("Reason for action").fill("Reconfirming total against source");

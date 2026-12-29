@@ -95,3 +95,8 @@ A same-origin body-size check sent through Chromium was rejected by the CSRF gua
 ### Tenant-scoped inbox follow-up
 
 The browser exposed that a Reviewer could not list runs because the old page depended on an Auditor-only endpoint. The runs inbox now reads the tenant-filtered database run list directly; the API is role-scoped and bounded to 500 rows. The tenant isolation integration test also asserts that another tenant's run list omits the run. This regression is included in CI #115; browser execution for #115 was still underway at checkpoint time.
+
+
+### Browser journey: review selector
+
+CI run #116 passed production build and the inbox listing flow, then the browser script failed because the generic Field label matched two controls. The script now targets the review field by its unique accessible control id; the visible label remains in the UI.
