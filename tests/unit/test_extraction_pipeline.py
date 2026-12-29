@@ -21,7 +21,7 @@ def test_missing_ocr_provider_does_not_invent_document_text_or_invoice_values():
         ocr_confidence=ocr.confidence,
     )
     assert extracted.provider == "deterministic_rules"
-    assert extracted.model_name
+    assert extracted.model_name == "not_invoked"
     assert extracted.confidence == 0.0
     assert extracted.result["schema_version"] == "invoice_v1"
     assert extracted.result["currency"] is None
