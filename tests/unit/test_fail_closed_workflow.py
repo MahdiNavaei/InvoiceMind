@@ -5,6 +5,7 @@ from fastapi import HTTPException
 
 from app import orchestrator
 from app.routers import runs
+from app.schemas import ReviewRequest
 from app.services.extraction import OCRResult
 from app.orchestrator import StageExecutionError
 
@@ -108,3 +109,35 @@ def test_export_api_allows_an_approved_run(monkeypatch):
     assert response.review_decision == "APPROVED"
     assert response.result == {"total": 108}
     assert len(exported) == 1
+
+
+def test_missing_identity_without_hash_cannot_bypass_approval_gate(monkeypatch):
+    run = SimpleNamespace(
+        id="run-incomplete",
+        tenant_id="tenant-1",
+        status="NEEDS_REVIEW",
+        result_json='{"vendor_name":null,"invoice_no":null,"invoice_date":null,"total":null,"currency":null,"currency_unit":null,"field_evidence":{}}',
+    )
+    monkeypatch.setattr(runs, "get_run", lambda *_args, **_kwargs: run)
+    monkeypatch.setattr(runs, "_latest_review_revision", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        runs,
+        "_duplicate_signal",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("duplicate check must not bypass missing critical invoice evidence")
+        ),
+    )
+    request = ReviewRequest(action="APPROVE", reason="Attempt incomplete approval", expected_revision=0)
+
+    with pytest.raises(HTTPException) as exc:
+        runs.review_run(
+            "run-incomplete",
+            payload=request,
+            db=object(),
+            user={"tenant_id": "tenant-1", "username": "approver", "roles": ["Approver"]},
+        )
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail["error"] == "invoice_not_approvable"
+    assert "vendor_name" in exc.value.detail["fields"]
+    assert "invoice_no" in exc.value.detail["fields"]
