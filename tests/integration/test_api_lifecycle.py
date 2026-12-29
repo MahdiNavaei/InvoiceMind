@@ -7,7 +7,7 @@ from pathlib import Path
 os.environ["INVOICEMIND_DB_URL"] = "sqlite:///./test_invoicemind.db"
 os.environ["INVOICEMIND_STORAGE_ROOT"] = "./test_storage"
 os.environ["INVOICEMIND_JWT_SECRET"] = "test-secret"
-os.environ["INVOICEMIND_BOOTSTRAP_USERS_JSON"] = '[{"username":"admin","password":"Test-admin-password-2026","tenant_id":"tenant-a","roles":["Admin"]},{"username":"reviewer","password":"Test-reviewer-password-2026","tenant_id":"tenant-a","roles":["Reviewer"]},{"username":"approver","password":"Test-approver-password-2026","tenant_id":"tenant-a","roles":["Approver"]},{"username":"viewer","password":"Test-viewer-password-2026","tenant_id":"tenant-a","roles":["Viewer"]},{"username":"auditor-b","password":"Test-auditor-password-2026","tenant_id":"tenant-b","roles":["Auditor"]}]'
+os.environ["INVOICEMIND_BOOTSTRAP_USERS_JSON"] = "[{\"username\":\"admin\",\"password\":\"Test-admin-password-2026\",\"tenant_id\":\"default\",\"roles\":[\"Admin\"]},{\"username\":\"reviewer\",\"password\":\"Test-reviewer-password-2026\",\"tenant_id\":\"default\",\"roles\":[\"Reviewer\"]},{\"username\":\"approver\",\"password\":\"Test-approver-password-2026\",\"tenant_id\":\"default\",\"roles\":[\"Approver\"]},{\"username\":\"viewer\",\"password\":\"Test-viewer-password-2026\",\"tenant_id\":\"default\",\"roles\":[\"Viewer\"]},{\"username\":\"reader\",\"password\":\"Test-reader-password-2026\",\"tenant_id\":\"default\",\"roles\":[\"Viewer\"]},{\"username\":\"auditor\",\"password\":\"Test-auditor-password-2026\",\"tenant_id\":\"default\",\"roles\":[\"Auditor\"]},{\"username\":\"auditor-b\",\"password\":\"Test-auditor-password-2026\",\"tenant_id\":\"tenant-b\",\"roles\":[\"Auditor\"]}]"
 
 db_path = Path("test_invoicemind.db")
 if db_path.exists():
