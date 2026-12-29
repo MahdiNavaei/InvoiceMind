@@ -311,7 +311,7 @@ def _is_value_valid(value: Any, expected_type: str | None) -> bool:
             day = int(parts[2])
         except ValueError:
             return False
-        return 1900 <= year <= 2100 and 1 <= month <= 12 and 1 <= day <= 31
+        return (1900 <= year <= 2100 or 1300 <= year <= 1499) and 1 <= month <= 12 and 1 <= day <= (31 if month <= 6 else 30)
     if expected_type == "string":
         return str(value).strip() != ""
     return True
