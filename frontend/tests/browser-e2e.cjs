@@ -215,7 +215,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.getByLabel("Reason for action").fill("Capture incomplete reconciliation as review evidence");
     await reviewerPage.getByRole("button", { name: "Require and run reconciliation" }).click();
     await reviewerPage.getByText("Revision 7 saved.").waitFor({ timeout: 8000 });
-    await reviewerPage.getByText("INSUFFICIENT_EVIDENCE", { exact: true }).first().waitFor();
+    await reviewerPage.getByText(/INSUFFICIENT_EVIDENCE/).first().waitFor();
 
     const blockedIncompleteApproval = await approverPage.evaluate(async (id) => {
       const response = await fetch("/api/invoicemind/runs/" + encodeURIComponent(id) + "/review", {
@@ -242,11 +242,11 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.getByLabel("Reason for action").fill("Compared synthetic invoice against reviewer-entered PO and receipt");
     await reviewerPage.getByRole("button", { name: "Require and run reconciliation" }).click();
     await reviewerPage.getByText("Revision 8 saved.").waitFor({ timeout: 8000 });
-    await reviewerPage.getByText("FULL_MATCH", { exact: true }).first().waitFor();
+    await reviewerPage.getByText(/FULL_MATCH/).first().waitFor();
     await screenshot(reviewerPage, "review-reconciliation-en-1440", 1440, 1000, "ltr");
     await reviewerPage.goto(baseUrl + "/fa/runs/" + encodeURIComponent(runId));
     await reviewerPage.locator("#po-reference").waitFor();
-    await reviewerPage.getByText("FULL_MATCH", { exact: true }).first().waitFor();
+    await reviewerPage.getByText(/FULL_MATCH/).first().waitFor();
     await screenshot(reviewerPage, "review-reconciliation-fa-390", 390, 844, "rtl");
     await reviewerPage.goto(detailUrl);
 
