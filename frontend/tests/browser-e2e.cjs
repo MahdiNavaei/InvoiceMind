@@ -254,7 +254,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     await approverPage.getByText("Revision 9 saved.").waitFor({ timeout: 8000 });
 
     await approverPage.reload();
-    await approverPage.getByText("Export payload is available for this run.").waitFor({ timeout: 8000 });
+    await approverPage.getByText("The current explicitly approved snapshot is available for export.").waitFor({ timeout: 8000 });
     await reviewerPage.reload();
     await reviewerPage.locator("#review-field").selectOption("total");
     await reviewerPage.getByLabel("Corrected value").fill("125.50");
