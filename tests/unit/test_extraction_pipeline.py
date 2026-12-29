@@ -113,7 +113,7 @@ def test_total_mismatch_is_warning_and_maps_to_warn_status():
 
 def test_persian_digits_jalali_date_and_toman_are_preserved():
     result = run_structured_extraction(
-        text="فروشنده: نمونه\\nشماره فاکتور: ۱۲۳\\nتاریخ فاکتور: ۱۴۰۳/۰۱/۰۲\\nجمع کل: ۱,۲۰۰ تومان",
+        text="فروشنده: نمونه\nشماره فاکتور: ۱۲۳\nتاریخ فاکتور: ۱۴۰۳/۰۱/۰۲\nجمع کل: ۱,۲۰۰ تومان",
         filename="invoice.txt",
         language="fa",
         ocr_confidence=1.0,
@@ -128,7 +128,7 @@ def test_persian_digits_jalali_date_and_toman_are_preserved():
 
 def test_mixed_currency_and_missing_amount_are_not_resolved_by_guessing():
     mixed = run_structured_extraction(
-        text="Total: 10 USD\\nAmount: 100 toman",
+        text="Total: 10 USD\nAmount: 100 toman",
         filename="invoice.txt",
         language="mixed",
         ocr_confidence=1.0,
@@ -137,7 +137,7 @@ def test_mixed_currency_and_missing_amount_are_not_resolved_by_guessing():
     assert mixed["currency_unit"] is None
 
     missing = run_structured_extraction(
-        text="Vendor: Example Supply\\nInvoice No: EX-9",
+        text="Vendor: Example Supply\nInvoice No: EX-9",
         filename="invoice.txt",
         language="en",
         ocr_confidence=1.0,
