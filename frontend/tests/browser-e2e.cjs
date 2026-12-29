@@ -228,7 +228,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     assert.equal(blockedIncompleteApproval.payload.detail?.error, "invoice_not_approvable");
     assert.ok(blockedIncompleteApproval.payload.detail?.fields?.includes("purchase_order_goods_receipt_not_fully_matched"));
 
-    await reviewerPage.getByLabel("Purchase order reference").fill("PO-E2E-100");
+    await reviewerPage.getByLabel("Purchase order reference", { exact: true }).fill("PO-E2E-100");
     await reviewerPage.getByLabel("Order currency").fill("USD");
     await reviewerPage.getByLabel("Amount unit").fill("USD");
     await reviewerPage.getByLabel("PO line description 1").fill("Widget A");
