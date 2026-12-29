@@ -360,6 +360,13 @@ def _stage_validate(context: dict[str, Any]) -> dict[str, Any]:
         extraction_confidence=extracted.confidence,
         ocr_confidence=ocr.confidence,
     )
+    if ocr.details.get("degraded"):
+        issues.append({
+            "code": "OCR_LANGUAGE_DEGRADED",
+            "severity": "error",
+            "detail": "One or more configured OCR language packs were unavailable",
+            "missing_languages": ocr.details.get("missing_languages", []),
+        })
     decision_log = evaluate_review_decision(
         result=extracted.result,
         issues=issues,
