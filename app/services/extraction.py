@@ -88,7 +88,7 @@ def run_structured_extraction(
     file_path: str | None = None,
     ocr_confidence: float = 0.75,
 ) -> StructuredExtractionResult:
-    model = select_model_for_extraction(
+    selected_model = select_model_for_extraction(
         {
             "language": language,
             "pages": 1,
@@ -98,7 +98,7 @@ def run_structured_extraction(
     )
 
     raw_data: dict[str, Any] | None = None
-    probe_details: dict[str, Any] = {}
+    probe_details: dict[str, Any] = {"selected_model_not_invoked": selected_model}
     if file_path:
         raw_data, probe_details = _try_invoice2data_extract(file_path)
 
@@ -126,7 +126,7 @@ def run_structured_extraction(
     }
 
     return StructuredExtractionResult(
-        model_name=model,
+        model_name="not_invoked",
         route_name=route_name,
         provider=provider,
         confidence=confidence,
@@ -263,7 +263,7 @@ def _extract_with_tesseract(path: Path) -> OCRResult | None:
                 continue
             if c >= 0:
                 conf_values.append(c / 100.0)
-        confidence = sum(conf_values) / len(conf_values) if conf_values else 0.65
+        confidence = sum(conf_values) / len(conf_values) if conf_values else 0.0
     except Exception:  # noqa: BLE001
         return None
 
