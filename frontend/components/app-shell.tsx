@@ -3,6 +3,7 @@ import { ReactNode } from "react";
 
 import { Lang, getDict } from "@/lib/i18n";
 import { NavLink } from "@/components/nav-link";
+import { LogoutButton } from "@/components/logout-button";
 
 type Props = {
   lang: Lang;
@@ -67,6 +68,9 @@ export function AppShell({ lang, children }: Props) {
             <Link href="/fa/dashboard" className={lang === "fa" ? "lang-chip active" : "lang-chip"}>
               فارسی
             </Link>
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <LogoutButton label={isFa ? "خروج امن" : "Sign out"} />
           </div>
         </div>
       </aside>
