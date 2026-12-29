@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path
+import struct
 from typing import Any
 
 
 TEXT_SUFFIXES = {".txt", ".md", ".csv", ".json", ".log"}
-IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp"}
 
 
 def read_document_source(
@@ -103,23 +104,24 @@ def _read_image(
     max_image_pixels: int,
 ) -> dict[str, Any]:
     try:
-        from PIL import Image
         import pytesseract
     except ImportError as exc:
         return _unavailable("image_ocr_dependency_missing", dependency=exc.name)
 
+    dimensions = _image_dimensions(path)
+    if dimensions is None:
+        return _unavailable("image_dimensions_unsupported", languages=languages)
+    width, height = dimensions
+    if width <= 0 or height <= 0 or width * height > max_image_pixels:
+        return _unavailable("image_pixel_limit_exceeded", width=width, height=height)
     try:
-        with Image.open(path) as image:
-            width, height = image.size
-            if width <= 0 or height <= 0 or width * height > max_image_pixels:
-                return _unavailable("image_pixel_limit_exceeded", width=width, height=height)
-            rgb = image.convert("RGB")
-            data = pytesseract.image_to_data(
-                rgb,
-                lang=languages,
-                output_type=pytesseract.Output.DICT,
-                timeout=timeout_seconds,
-            )
+        data = pytesseract.image_to_data(
+            str(path),
+            lang=languages,
+            output_type=pytesseract.Output.DICT,
+            timeout=timeout_seconds,
+            config=f"--max_image_dimension {max(width, height)}",
+        )
     except Exception as exc:  # noqa: BLE001
         return _unavailable(
             "tesseract_timeout" if "timeout" in exc.__class__.__name__.lower() else "image_ocr_failed",
@@ -186,6 +188,52 @@ def _read_image(
             "pages": [page],
         },
     }
+
+
+def _image_dimensions(path: Path) -> tuple[int, int] | None:
+    try:
+        with path.open("rb") as image_file:
+            header = image_file.read(32)
+    except OSError:
+        return None
+
+    if header.startswith(b"\x89PNG\r\n\x1a\n") and len(header) >= 24:
+        return struct.unpack(">II", header[16:24])
+    if header.startswith(b"BM") and len(header) >= 26:
+        width, height = struct.unpack("<ii", header[18:26])
+        return abs(width), abs(height)
+    if header.startswith(b"\xff\xd8"):
+        try:
+            with path.open("rb") as image_file:
+                image_file.read(2)
+                while True:
+                    byte = image_file.read(1)
+                    if not byte:
+                        return None
+                    if byte != b"\xff":
+                        continue
+                    marker_byte = image_file.read(1)
+                    while marker_byte == b"\xff":
+                        marker_byte = image_file.read(1)
+                    if marker_byte in {b"\xd8", b"\xd9"} or marker_byte < b"\xc0":
+                        continue
+                    size_bytes = image_file.read(2)
+                    if len(size_bytes) != 2:
+                        return None
+                    segment_size = struct.unpack(">H", size_bytes)[0]
+                    if marker_byte in {
+                        b"\xc0", b"\xc1", b"\xc2", b"\xc3", b"\xc5", b"\xc6",
+                        b"\xc7", b"\xc9", b"\xca", b"\xcb", b"\xcd", b"\xce", b"\xcf",
+                    }:
+                        frame = image_file.read(5)
+                        if len(frame) != 5:
+                            return None
+                        height, width = struct.unpack(">HH", frame[1:5])
+                        return width, height
+                    image_file.seek(segment_size - 2, 1)
+        except (OSError, struct.error):
+            return None
+    return None
 
 
 def _unavailable(reason: str, **details: Any) -> dict[str, Any]:
