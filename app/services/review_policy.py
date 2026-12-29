@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -250,7 +251,7 @@ def _evidence_supports_value(evidence: Any, value: Any) -> bool:
             return True
         expected_number = _to_float(value)
         if expected_number is not None:
-            for token in __import__("re").findall(r"[-+]?\\d[\\d,]*(?:\\.\\d+)?", quote):
+            for token in re.findall(r"[-+]?\d[\d,]*(?:\.\d+)?", quote):
                 actual_number = _to_float(token)
                 if actual_number is not None and abs(actual_number - expected_number) < 0.000001:
                     return True
