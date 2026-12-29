@@ -136,3 +136,8 @@ CI run #122 reached review and approval, then the cross-origin review assertion 
 ### Critical-field browser journey correction
 
 CI run #123 built the production frontend and passed backend tests, frontend typecheck/unit tests, security audits, and performance smoke. The browser flow reached source evidence, the reviewer correction, origin rejection, and stale-revision check, then correctly failed approval because the test had supplied evidence for only the vendor field. The journey now corrects invoice number, date, total, currency, and unit through the reviewer UI before the separate approver session. Expected revision numbers were updated through approval and the post-approval correction. CI must rerun at the new head; approval/export and screenshots are not yet verified. Concurrent race behavior and automated accessibility contrast checks remain open.
+
+
+### Approval/export journey and mobile overflow
+
+CI #125 reached and passed the real synthetic PDF correction flow, stale revision conflict, separate approver approval, approved export, post-approval correction invalidation, and preceding security/session checks. It then found a 3,251 px document width on the 390 px review-detail screenshot. Responsive single-column grid tracks and long code wrapping were tightened in the next change. CI must rerun to verify mobile and Persian layouts; no screenshots are considered accepted until the complete browser job passes. Exact concurrent reviewer race, keyboard coverage beyond the login path, and contrast audit remain open.
