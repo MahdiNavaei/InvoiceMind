@@ -15,7 +15,7 @@ from app.config import settings
 from app.database import get_db
 from app.i18n import pick_lang, t
 from app.metrics import metrics
-from app.models import ReviewRevision, Run
+from app.models import DocumentFingerprint, ReviewRevision, Run
 from app.orchestrator import process_run
 from app.repositories import (
     count_runs_by_status,
@@ -37,9 +37,79 @@ from app.schemas import (
     RunStageOut,
 )
 from app.security import require_roles
+from app.services.duplicates import build_duplicate_signal
 from app.services.storage import load_run_artifact
 
 router = APIRouter(prefix="/v1", tags=["runs"])
+
+DUPLICATE_SCAN_WINDOW = 500
+
+
+def _duplicate_signals(db: Session, targets: list[Run], *, tenant_id: str) -> dict[str, dict]:
+    pool_query = (
+        db.query(Run)
+        .filter(Run.tenant_id == tenant_id, Run.result_json.isnot(None))
+        .order_by(Run.created_at.desc(), Run.id.desc())
+    )
+    comparison_limited = pool_query.count() > DUPLICATE_SCAN_WINDOW
+    pool = pool_query.limit(DUPLICATE_SCAN_WINDOW).all()
+    records_by_id = {row.id: row for row in pool}
+    for target in targets:
+        records_by_id.setdefault(target.id, target)
+    document_ids = sorted({row.document_id for row in records_by_id.values()})
+    fingerprint_rows = (
+        db.query(DocumentFingerprint)
+        .filter(
+            DocumentFingerprint.tenant_id == tenant_id,
+            DocumentFingerprint.document_id.in_(document_ids or [""]),
+        )
+        .all()
+    )
+    hashes = {row.document_id: row.sha256 for row in fingerprint_rows}
+    records: list[dict] = []
+    for row in records_by_id.values():
+        try:
+            result = json.loads(row.result_json) if row.result_json else {}
+        except (TypeError, json.JSONDecodeError):
+            result = {}
+        records.append({
+            "run_id": row.id,
+            "document_id": row.document_id,
+            "result": result,
+            "content_sha256": hashes.get(row.document_id),
+        })
+    records.sort(key=lambda item: item["run_id"])
+    by_id = {item["run_id"]: item for item in records}
+    return {
+        target.id: build_duplicate_signal(
+            by_id[target.id],
+            records,
+            comparison_limited=comparison_limited,
+        )
+        for target in targets
+    }
+
+
+def _duplicate_signal(db: Session, run: Run) -> dict:
+    return _duplicate_signals(db, [run], tenant_id=run.tenant_id)[run.id]
+
+
+def _duplicate_disposition(result: dict) -> dict | None:
+    value = result.get("_duplicate_review")
+    return value if isinstance(value, dict) else None
+
+
+def _duplicate_disposition_matches(result: dict, signal: dict) -> bool:
+    disposition = _duplicate_disposition(result)
+    return bool(
+        disposition
+        and disposition.get("action") == "DISMISSED"
+        and disposition.get("analysis_fingerprint") == signal.get("analysis_fingerprint")
+    )
+
+
+def _duplicate_review_required(signal: dict) -> bool:
+    return signal.get("status") in {"POTENTIAL_MATCH", "COMPARISON_LIMITED"}
 
 
 @router.post("/documents/{document_id}/runs", response_model=RunCreateResponse)
@@ -107,6 +177,7 @@ def list_runs(
     query = db.query(Run).filter(Run.tenant_id == user["tenant_id"])
     total = query.count()
     rows = query.order_by(Run.created_at.desc(), Run.id.desc()).limit(limit).all()
+    signals = _duplicate_signals(db, rows, tenant_id=user["tenant_id"])
     return {
         "items": [
             {
@@ -116,11 +187,25 @@ def list_runs(
                 "review_decision": row.review_decision,
                 "error_code": row.error_code,
                 "created_at": row.created_at,
+                "duplicate_status": signals[row.id]["status"],
+                "duplicate_candidate_count": signals[row.id]["candidate_count"],
             }
             for row in rows
         ],
         "total": total,
     }
+
+
+@router.get("/runs/{run_id}/duplicates")
+def read_run_duplicates(
+    run_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles("Admin", "Reviewer", "Approver", "Viewer", "Auditor")),
+):
+    run = get_run(db, run_id, tenant_id=user["tenant_id"])
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    return {"run_id": run.id, **_duplicate_signal(db, run)}
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)
