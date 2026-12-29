@@ -82,6 +82,7 @@ def invoke_local_invoice_model(
     pages: list[dict[str, Any]],
     timeout_seconds: int,
     max_input_chars: int,
+    max_response_bytes: int,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     if provider not in {"ollama", "openai_compatible"}:
         raise LocalInferenceError("unsupported_provider")
@@ -131,22 +132,34 @@ def invoke_local_invoice_model(
         }
 
     try:
-        response = httpx.post(
-            url,
-            json=payload,
+        response_parts: list[bytes] = []
+        response_size = 0
+        with httpx.Client(
             timeout=timeout_seconds,
             follow_redirects=False,
-        )
-        response.raise_for_status()
-        body = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
+            trust_env=False,
+        ) as client:
+            with client.stream("POST", url, json=payload) as response:
+                response.raise_for_status()
+                content_length = response.headers.get("content-length")
+                if content_length and int(content_length) > max_response_bytes:
+                    raise LocalInferenceError("local_model_response_too_large")
+                for chunk in response.iter_bytes():
+                    response_size += len(chunk)
+                    if response_size > max_response_bytes:
+                        raise LocalInferenceError("local_model_response_too_large")
+                    response_parts.append(chunk)
+        body = json.loads(b"".join(response_parts).decode("utf-8"))
+    except LocalInferenceError:
+        raise
+    except (httpx.HTTPError, ValueError, UnicodeDecodeError) as exc:
         raise LocalInferenceError(f"local_model_request_failed:{exc.__class__.__name__}") from exc
 
     if provider == "ollama":
         raw = body.get("response") if isinstance(body, dict) else None
         returned_model = body.get("model") if isinstance(body, dict) else None
         done = body.get("done") if isinstance(body, dict) else None
-        if done is False:
+        if done is not True:
             raise LocalInferenceError("local_model_response_incomplete")
     else:
         choices = body.get("choices") if isinstance(body, dict) else None
@@ -154,9 +167,11 @@ def invoke_local_invoice_model(
         message = choice.get("message") if isinstance(choice, dict) else {}
         raw = message.get("content") if isinstance(message, dict) else None
         returned_model = body.get("model") if isinstance(body, dict) else None
-        if choice.get("finish_reason") not in {None, "stop"}:
+        if choice.get("finish_reason") != "stop":
             raise LocalInferenceError("local_model_response_incomplete")
 
+    if not isinstance(returned_model, str) or returned_model != model:
+        raise LocalInferenceError("local_model_identity_mismatch")
     if not isinstance(raw, str) or not raw.strip():
         raise LocalInferenceError("local_model_response_empty")
     try:
