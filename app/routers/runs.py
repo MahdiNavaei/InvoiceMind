@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 
 from sqlalchemy.exc import IntegrityError
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.audit import append_audit_event
@@ -15,7 +15,7 @@ from app.config import settings
 from app.database import get_db
 from app.i18n import pick_lang, t
 from app.metrics import metrics
-from app.models import ReviewRevision
+from app.models import ReviewRevision, Run
 from app.orchestrator import process_run
 from app.repositories import (
     count_runs_by_status,
@@ -96,6 +96,31 @@ def create_document_run(
 
     message = t("queue_backpressure", lang) if queued_depth >= settings.queue_warn_depth else t("run_created", lang)
     return RunCreateResponse(run_id=run.id, status=run.status, message=message)
+
+
+@router.get("/runs")
+def list_runs(
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles("Admin", "Reviewer", "Approver", "Viewer", "Auditor")),
+):
+    query = db.query(Run).filter(Run.tenant_id == user["tenant_id"])
+    total = query.count()
+    rows = query.order_by(Run.created_at.desc(), Run.id.desc()).limit(limit).all()
+    return {
+        "items": [
+            {
+                "run_id": row.id,
+                "document_id": row.document_id,
+                "status": row.status,
+                "review_decision": row.review_decision,
+                "error_code": row.error_code,
+                "created_at": row.created_at,
+            }
+            for row in rows
+        ],
+        "total": total,
+    }
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)

@@ -163,6 +163,12 @@ export async function fetchCurrentUser(): Promise<SessionUser | null> {
   return requestJson<SessionUser>("/v1/auth/me", undefined, { auth: true });
 }
 
+export type RunInboxPayload = { items: Array<{ run_id: string; document_id: string; status: string; review_decision?: string | null; error_code?: string | null; created_at: string }>; total: number };
+
+export async function fetchRuns(limit = 100): Promise<RunInboxPayload | null> {
+  return requestJson<RunInboxPayload>(`/v1/runs?limit=${Math.min(Math.max(limit, 1), 500)}`, undefined, { auth: true });
+}
+
 export async function fetchRun(runId: string): Promise<RunPayload | null> {
   return requestJson<RunPayload>(`/v1/runs/${encodeURIComponent(runId)}`, undefined, { auth: true });
 }

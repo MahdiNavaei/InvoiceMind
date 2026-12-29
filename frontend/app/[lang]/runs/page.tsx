@@ -3,47 +3,25 @@ import Link from "next/link";
 import { EmptyBlock } from "@/components/empty-block";
 import { RunsBrowser, RunRow } from "@/components/runs-browser";
 import { StatusBlock } from "@/components/status-block";
-import { fetchAuditEvents } from "@/lib/api";
+import { fetchRuns } from "@/lib/api";
 import { Lang } from "@/lib/i18n";
-
-function inferStatus(eventType: string, payload: Record<string, unknown> | null | undefined): string {
-  const payloadStatus = typeof payload?.status === "string" ? payload.status : null;
-  if (payloadStatus) return payloadStatus;
-  if (eventType === "run_failed") return "FAILED";
-  if (eventType === "run_cancelled") return "CANCELLED";
-  if (eventType === "run_created") return "QUEUED";
-  if (eventType === "run_cancel_requested") return "CANCEL_REQUESTED";
-  return "UNKNOWN";
-}
 
 export default async function RunsPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params;
   const safeLang: Lang = lang === "fa" ? "fa" : "en";
   const isFa = safeLang === "fa";
-  const eventsPayload = await fetchAuditEvents(300);
-  const events = eventsPayload?.items ?? [];
-  const apiConnected = Boolean(eventsPayload);
+  const inbox = await fetchRuns(300);
+  const rows: RunRow[] = (inbox?.items ?? []).map((run) => ({
+    runId: run.run_id,
+    status: run.status,
+    lastEvent: run.status,
+    timestamp: run.created_at,
+    reviewDecision: run.review_decision ?? null,
+    reasonCodes: [],
+    errorCode: run.error_code ?? null
+  }));
+  const apiConnected = Boolean(inbox);
 
-  const runsMap = new Map<string, RunRow>();
-  for (const event of events) {
-    if (!event.run_id) continue;
-    const payload = (event.payload ?? {}) as Record<string, unknown>;
-    const previous = runsMap.get(event.run_id);
-    if (previous) continue;
-
-    const reasonCodes = Array.isArray(payload.reason_codes) ? payload.reason_codes.filter((x): x is string => typeof x === "string") : [];
-    runsMap.set(event.run_id, {
-      runId: event.run_id,
-      status: inferStatus(event.event_type, payload),
-      lastEvent: event.event_type,
-      timestamp: event.timestamp_utc,
-      reviewDecision: typeof payload.decision === "string" ? payload.decision : null,
-      reasonCodes,
-      errorCode: typeof payload.error_code === "string" ? payload.error_code : null
-    });
-  }
-
-  const rows = Array.from(runsMap.values());
   const successCount = rows.filter((row) => row.status === "SUCCESS").length;
   const reviewCount = rows.filter((row) => row.status === "NEEDS_REVIEW").length;
   const failedCount = rows.filter((row) => row.status === "FAILED").length;
@@ -55,8 +33,8 @@ export default async function RunsPage({ params }: { params: Promise<{ lang: str
         <h2 className="hero-title">{isFa ? "ردیابی کامل وضعیت هر اجرا و تصمیم‌گیری سریع" : "Track every run status and react fast"}</h2>
         <p className="hero-copy">
           {isFa
-            ? "این صفحه از audit events واقعی تغذیه می‌شود و وضعیت آخر هر run، تصمیم بازبینی و کدهای دلیل را قابل جستجو می‌کند."
-            : "This screen is built from live audit events and lets you search run status, review decision, and reason codes."}
+            ? "این صفحه از فهرست اجراهای واقعی و محدود به مستأجر استفاده می‌کند و وضعیت و تصمیم بازبینی را قابل جستجو می‌کند."
+            : "This inbox reads tenant-scoped run records and lets you search current status and review decision."}
         </p>
         <div className="kpi-grid" style={{ marginTop: 12 }}>
           <article className="kpi-tile">
@@ -83,8 +61,8 @@ export default async function RunsPage({ params }: { params: Promise<{ lang: str
               title={isFa ? "اتصال audit events برقرار نیست" : "Audit events are unavailable"}
               description={
                 isFa
-                  ? "لیست اجراها از زنجیره audit خوانده می‌شود. در صورت قطع اتصال، خروجی ممکن است ناقص باشد."
-                  : "Run browser reads from the audit chain. The current list may be incomplete while API is unreachable."
+                  ? "فهرست اجراها هنگام قطع اتصال API در دسترس نیست."
+                  : "Run records are unavailable while the API is unreachable."
               }
             />
           </div>

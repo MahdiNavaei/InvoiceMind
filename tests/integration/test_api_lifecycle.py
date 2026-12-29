@@ -221,6 +221,8 @@ def test_cross_tenant_document_and_run_access_are_hidden():
     other = auth_header("auditor-b", "Test-auditor-password-2026")
     assert client.get(f"/v1/documents/{doc_id}", headers=other).status_code == 404
     assert client.get(f"/v1/runs/{run.json()['run_id']}", headers=other).status_code == 404
+    other_runs = client.get("/v1/runs?limit=500", headers=other).json()["items"]
+    assert all(item["run_id"] != run.json()["run_id"] for item in other_runs)
     assert client.get(f"/v1/runs/{run.json()['run_id']}/review", headers=other).status_code == 404
     assert client.get(f"/v1/runs/{run.json()['run_id']}/export", headers=other).status_code == 404
     tenant_a_events = client.get("/v1/audit/events?limit=1000", headers=owner).json()["items"]

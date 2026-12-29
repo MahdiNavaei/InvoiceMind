@@ -90,3 +90,8 @@ CI run #113 passed backend/frontend/performance smoke but the browser body-size 
 ### Browser origin test coverage refinement
 
 A same-origin body-size check sent through Chromium was rejected by the CSRF guard before body parsing, while cross-origin rejection was expected. The bounded streaming reader is now covered with direct NextRequest unit cases for declared and streamed over-limit bodies; the browser journey retains real same-origin login/logout/upload/review requests and a separate foreign-origin rejection check.
+
+
+### Tenant-scoped inbox follow-up
+
+The browser exposed that a Reviewer could not list runs because the old page depended on an Auditor-only endpoint. The runs inbox now reads the tenant-filtered database run list directly; the API is role-scoped and bounded to 500 rows. The tenant isolation integration test also asserts that another tenant's run list omits the run. This regression is included in CI #115; browser execution for #115 was still underway at checkpoint time.
