@@ -70,3 +70,8 @@ Starting from verified head \`0bcdf689dabcb4fdc96183db464c2f4c36cccd6c\`.
 - The workflow now builds and starts the production Next frontend, runs the browser journey against the actual API, and uploads synthetic-only screenshots as a 14-day CI artifact.
 
 Pending: CI must execute the production build/browser job. The browser evidence does not certify visual contrast by an automated WCAG audit or live model/Persian OCR. A true two-request concurrent revision race test remains a follow-up.
+
+
+### Browser job startup result
+
+CI run #111 passed backend tests, frontend typecheck/unit tests, and performance smoke. The browser acceptance job did not start Chromium because npm failed while installing Playwright with \`--package-lock=false\`; no browser interaction or screenshot was produced. The install command has been changed to use npm's normal lockfile resolution and run #112 is the verification attempt.

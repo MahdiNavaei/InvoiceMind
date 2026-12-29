@@ -121,7 +121,7 @@ jobs:
       - name: Install Chromium test runtime
         working-directory: frontend
         run: |
-          npm install --no-save --package-lock=false playwright@1.52.0
+          npm install --no-save playwright@1.52.0
           npx playwright install --with-deps chromium
       - name: Build production frontend
         working-directory: frontend
