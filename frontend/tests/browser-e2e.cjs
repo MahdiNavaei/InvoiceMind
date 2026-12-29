@@ -263,7 +263,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.getByRole("button", { name: "Save correction" }).click();
     await reviewerPage.getByText("Revision 10 saved.").waitFor();
     await approverPage.reload();
-    await approverPage.getByText("Export is not ready yet").waitFor({ timeout: 8000 });
+    await approverPage.getByText("Approved export is not available").waitFor({ timeout: 8000 });
 
     await screenshot(reviewerPage, "review-en-1440", 1440, 1000, "ltr");
     await screenshot(reviewerPage, "review-en-1024", 1024, 900, "ltr");
@@ -276,7 +276,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.getByText("Revision 1 saved.").waitFor({ timeout: 8000 });
     await reviewerPage.getByText("DUPLICATE_CONFIRMED", { exact: true }).first().waitFor();
     await approverPage.goto(baseUrl + duplicateDetailPath);
-    await approverPage.getByText("Export is not ready yet").waitFor({ timeout: 8000 });
+    await approverPage.getByText("Approved export is not available").waitFor({ timeout: 8000 });
 
     const viewerContext = await browser.newContext();
     const viewerPage = await viewerContext.newPage();
