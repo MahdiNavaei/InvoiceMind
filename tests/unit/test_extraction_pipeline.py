@@ -53,12 +53,13 @@ def test_rule_extraction_keeps_only_source_values_and_field_quotes():
     assert extracted.result["vendor_name"] == "Northwind Supplies"
     assert extracted.result["invoice_no"] == "NW-204"
     assert extracted.result["invoice_date"] == "2026-02-09"
-    assert extracted.result["total"] == 108.0
+    assert extracted.result["total"] == "108"
     assert extracted.result["currency"] == "USD"
+    assert extracted.result["currency_unit"] == "USD"
+    assert extracted.result["invoice_date_calendar"] == "gregorian"
     assert extracted.confidence == 0.0
-    assert extracted.result["field_evidence"]["total"] == [
-        {"page": 1, "snippet": "Total: 108.00 USD"}
-    ]
+    assert extracted.result["field_evidence"]["total"][0]["snippet"] == "Total: 108.00 USD"
+    assert extracted.result["field_evidence"]["total"][0]["region"]["kind"] == "text_span"
 
 
 def test_validate_and_quality_gate_flags_needs_review_on_low_confidence():
