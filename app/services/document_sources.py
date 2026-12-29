@@ -112,12 +112,43 @@ def _read_image(
     width, height = dimensions
     if width <= 0 or height <= 0 or width * height > max_image_pixels:
         return _unavailable("image_pixel_limit_exceeded", width=width, height=height)
+    requested_languages = [language.strip() for language in languages.split("+") if language.strip()]
+    if not requested_languages:
+        return _unavailable("ocr_language_configuration_empty")
+    try:
+        language_check = subprocess.run(
+            ["tesseract", "--list-langs"],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=min(timeout_seconds, 5),
+        )
+    except FileNotFoundError:
+        return _unavailable("tesseract_not_installed", requested_languages=requested_languages)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        return _unavailable("tesseract_languages_unavailable", error=exc.__class__.__name__)
+    available_languages = {
+        line.strip()
+        for line in language_check.stdout.splitlines()
+        if line.strip() and not line.lower().startswith("list of available languages")
+    }
+    selected_languages = [language for language in requested_languages if language in available_languages]
+    missing_languages = [language for language in requested_languages if language not in available_languages]
+    if not selected_languages:
+        return _unavailable(
+            "ocr_language_packs_missing",
+            requested_languages=requested_languages,
+            missing_languages=missing_languages,
+            available_languages=sorted(available_languages),
+        )
+    effective_languages = "+".join(selected_languages)
     command = [
         "tesseract",
         str(path),
         "stdout",
         "-l",
-        languages,
+        effective_languages,
         "--psm",
         "6",
         "-c",
@@ -189,11 +220,14 @@ def _read_image(
     confidence = sum(confidences) / len(confidences) if confidences else 0.0
     return {
         "text": text,
-        "provider": "tesseract",
+        "provider": "tesseract_degraded" if missing_languages else "tesseract",
         "confidence": round(confidence, 4),
         "details": {
             "source_kind": "image_ocr",
-            "languages": languages,
+            "languages": effective_languages,
+            "requested_languages": requested_languages,
+            "missing_languages": missing_languages,
+            "degraded": bool(missing_languages),
             "page_count": 1,
             "pages": [page],
         },
