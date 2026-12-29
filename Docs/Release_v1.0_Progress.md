@@ -16,8 +16,9 @@ Base: `80cbc1efe788ea80c1befde930de28e897839b4c`
 
 ### Verification
 
-- No tests have been executed in this work package. The attached computer was unavailable and the authorized GitHub connector does not provide a test runner.
-- A draft PR is being opened so repository CI can run. Record the resulting run IDs, status, and exact pass/fail counts here after CI reports.
+- GitHub Actions CI run **#18** on head `70e6f8c914f1dd9dbce527a662fc3a6e1ca4e44e`: overall success. Backend unit/integration suite: **47 passed, 1 warning** (Starlette TestClient deprecation); frontend install, dependency audit, typecheck, and tests passed; performance smoke passed.
+- Python dependency audit initially surfaced `pytest 8.4.2` / `PYSEC-2026-1845` (fixed in `pytest>=7,<10`); the subsequent audit reported **no known vulnerabilities**. This is the CI check's dependency scope, not a complete security review.
+- First CI attempt had six failures; after correcting the keyword collision, evidence gate, direct-call test setup, and fail-closed integration expectations, the suite passed.
 - Live OCR/model provider acceptance, PDF page parsing, and real-document benchmark coverage remain unverified. This patch does not claim a live LLM/VLM provider is integrated.
 
 ### Next gates
