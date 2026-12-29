@@ -31,6 +31,14 @@ class Settings:
     evidence_coverage_threshold: float = float(os.getenv("INVOICEMIND_EVIDENCE_COVERAGE_THRESHOLD", "0.90"))
     max_upload_size_bytes: int = int(os.getenv("INVOICEMIND_MAX_UPLOAD_SIZE_BYTES", str(25 * 1024 * 1024)))
     max_pdf_pages: int = int(os.getenv("INVOICEMIND_MAX_PDF_PAGES", "50"))
+    max_image_pixels: int = int(os.getenv("INVOICEMIND_MAX_IMAGE_PIXELS", "50000000"))
+    ocr_languages: str = os.getenv("INVOICEMIND_OCR_LANGUAGES", "eng+fas")
+    ocr_timeout_seconds: int = int(os.getenv("INVOICEMIND_OCR_TIMEOUT_SECONDS", "15"))
+    extraction_provider: str = os.getenv("INVOICEMIND_EXTRACTION_PROVIDER", "deterministic").strip().lower()
+    local_model_base_url: str = os.getenv("INVOICEMIND_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434").strip()
+    local_model_name: str = os.getenv("INVOICEMIND_LOCAL_MODEL_NAME", "qwen2.5:7b-instruct")
+    model_timeout_seconds: int = int(os.getenv("INVOICEMIND_MODEL_TIMEOUT_SECONDS", "15"))
+    max_model_input_chars: int = int(os.getenv("INVOICEMIND_MAX_MODEL_INPUT_CHARS", "100000"))
     max_xlsx_rows_per_sheet: int = int(os.getenv("INVOICEMIND_MAX_XLSX_ROWS_PER_SHEET", "20000"))
     quarantine_low_quality: bool = os.getenv("INVOICEMIND_QUARANTINE_LOW_QUALITY", "false").lower() in {"1", "true", "yes", "on"}
     allowed_mime_types: tuple[str, ...] = tuple(
@@ -118,6 +126,16 @@ def validate_settings(cfg: Settings) -> None:
         raise ValueError("INVOICEMIND_MAX_UPLOAD_SIZE_BYTES must be > 0")
     if cfg.max_pdf_pages <= 0:
         raise ValueError("INVOICEMIND_MAX_PDF_PAGES must be > 0")
+    if cfg.max_image_pixels <= 0:
+        raise ValueError("INVOICEMIND_MAX_IMAGE_PIXELS must be > 0")
+    if cfg.ocr_timeout_seconds < 1 or cfg.model_timeout_seconds < 1:
+        raise ValueError("OCR and model timeouts must be >= 1 second")
+    if cfg.max_model_input_chars <= 0:
+        raise ValueError("INVOICEMIND_MAX_MODEL_INPUT_CHARS must be > 0")
+    if cfg.extraction_provider not in {"deterministic", "ollama", "openai_compatible"}:
+        raise ValueError("INVOICEMIND_EXTRACTION_PROVIDER must be deterministic, ollama, or openai_compatible")
+    if not cfg.ocr_languages or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+_" for ch in cfg.ocr_languages):
+        raise ValueError("INVOICEMIND_OCR_LANGUAGES must contain Tesseract language codes separated by +")
     if cfg.max_xlsx_rows_per_sheet <= 0:
         raise ValueError("INVOICEMIND_MAX_XLSX_ROWS_PER_SHEET must be > 0")
     if not cfg.allowed_mime_types:
