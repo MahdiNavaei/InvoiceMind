@@ -404,6 +404,18 @@ def _apply_review_corrections(result: dict, corrections, pages: list[dict]) -> d
     return updated
 
 
+@router.get("/runs/{run_id}/source")
+def read_run_source(
+    run_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles("Admin", "Reviewer", "Approver", "Viewer", "Auditor")),
+):
+    run = get_run(db, run_id, tenant_id=user["tenant_id"])
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    return {"run_id": run.id, "pages": _source_pages_for_run(run_id)}
+
+
 @router.get("/runs/{run_id}/review", response_model=list[ReviewRevisionOut])
 def list_review_revisions(
     run_id: str,
