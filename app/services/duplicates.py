@@ -11,7 +11,8 @@ from typing import Any
 def _text_key(value: Any) -> str | None:
     if value is None:
         return None
-    normalized = unicodedata.normalize("NFKC", str(value)).casefold().strip()
+    digit_translation = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+    normalized = unicodedata.normalize("NFKC", str(value)).translate(digit_translation).casefold().strip()
     key = "".join(character for character in normalized if character.isalnum())
     return key or None
 
