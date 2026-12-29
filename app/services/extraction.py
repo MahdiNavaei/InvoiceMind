@@ -230,7 +230,22 @@ def _validate_model_result(payload: dict[str, Any], pages: list[dict[str, Any]])
                 raise ExtractionUnavailable(f"model_line_item_value_invalid:{key}") from exc
         result["line_items"].append(normalized_item)
 
-    evidence, evidence_issues = _verified_model_evidence(payload["field_evidence"], result, pages)
+    evidence_rows = payload["field_evidence"]
+    if not isinstance(evidence_rows, list):
+        raise ExtractionUnavailable("model_evidence_invalid")
+    evidence_map: dict[str, list[dict[str, Any]]] = {}
+    for row in evidence_rows:
+        if not isinstance(row, dict) or set(row) != {"field", "page", "quote", "start", "end"}:
+            raise ExtractionUnavailable("model_evidence_row_invalid")
+        field_name = row["field"]
+        if not isinstance(field_name, str) or not isinstance(row["quote"], str):
+            raise ExtractionUnavailable("model_evidence_row_invalid")
+        evidence_map.setdefault(field_name, []).append({
+            "page": row["page"],
+            "quote": row["quote"],
+            "region": {"kind": "text_span", "start": row["start"], "end": row["end"]},
+        })
+    evidence, evidence_issues = _verified_model_evidence(evidence_map, result, pages)
     result["field_evidence"] = evidence
     if result["currency"] not in {None, "USD", "EUR", "GBP", "IRR"}:
         raise ExtractionUnavailable("model_currency_unsupported")
