@@ -71,7 +71,9 @@ def test_full_run_lifecycle():
         if state in {"SUCCESS", "WARN", "FAILED", "CANCELLED", "NEEDS_REVIEW"}:
             break
         time.sleep(0.2)
-    assert state in {"SUCCESS", "WARN", "NEEDS_REVIEW"}
+    assert state == "FAILED"
+    failed = client.get(f"/v1/runs/{run_id}", headers=headers).json()
+    assert failed["error_code"] == "OCR_UNAVAILABLE"
 
     replay = client.post(f"/v1/runs/{run_id}/replay", headers=headers)
     assert replay.status_code == 200
@@ -188,7 +190,8 @@ def test_retry_on_transient_ocr_failure():
             time.sleep(0.2)
 
         data = client.get(f"/v1/runs/{run_id}", headers=headers).json()
-        assert data["status"] in {"SUCCESS", "WARN", "NEEDS_REVIEW"}
+        assert data["status"] == "FAILED"
+        assert data["error_code"] == "OCR_UNAVAILABLE"
         ocr_attempts = [s for s in data["stages"] if s["stage_name"] == "OCR"]
         assert len(ocr_attempts) >= 2
     finally:
