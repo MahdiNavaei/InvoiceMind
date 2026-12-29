@@ -110,3 +110,8 @@ CI run #117 completed the production build and intake/inbox checks, then timed o
 ### Browser journey: wait before server rendering
 
 CI run #118 confirmed the first detail page was sometimes rendered before the asynchronous worker wrote OCR/source artifacts; reloading that page was unreliable under the test run. The test now polls the isolated backend source endpoint with the disposable reviewer session before opening the detail page. The visual review itself still runs through the browser, and the UI must render the already-produced source text before correction.
+
+
+### Browser journey: diagnose detail navigation
+
+CI run #119 passed backend/frontend/performance and confirmed source evidence was produced. The UI navigation after the inbox step then failed to render the review heading. The next run logs the final URL and visible page text on this failure to distinguish a login redirect, missing run, or render error.

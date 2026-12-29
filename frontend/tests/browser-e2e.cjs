@@ -126,7 +126,13 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.goto(baseUrl + "/en/runs");
     await reviewerPage.getByRole("link", { name: runId }).waitFor({ timeout: 8000 });
     await reviewerPage.goto(baseUrl + detailPath);
-    await reviewerPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor({ timeout: 15000 });
+    try {
+      await reviewerPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor({ timeout: 15000 });
+    } catch (error) {
+      console.error("Run detail URL:", reviewerPage.url());
+      console.error("Run detail body:", (await reviewerPage.locator("body").innerText()).slice(0, 3000));
+      throw error;
+    }
     const sourceView = reviewerPage.getByLabel("OCR source text");
     assert.ok((await sourceView.innerText()).includes("Vendor: Example Supply"), "Detail page should render source evidence");
 
