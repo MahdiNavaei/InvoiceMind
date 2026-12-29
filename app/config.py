@@ -8,7 +8,7 @@ from pathlib import Path
 @dataclass(frozen=True)
 class Settings:
     environment: str = os.getenv("INVOICEMIND_ENV", "dev")
-    app_name: str = os.getenv("INVOICEMIND_APP_NAME", "InvoiceMind API")
+    app_name: str = os.getenv("INVOICEMIND_APP_NAME", "Dibiran API")
     app_version: str = os.getenv("INVOICEMIND_APP_VERSION", "0.1.0")
     db_url: str = os.getenv("INVOICEMIND_DB_URL", "sqlite:///./invoicemind.db")
     storage_root: str = os.getenv("INVOICEMIND_STORAGE_ROOT", "app/storage")

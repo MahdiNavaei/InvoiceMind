@@ -173,7 +173,7 @@ async def run_benchmark(*, scenario: str, requests: int, concurrency: int, timeo
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="InvoiceMind load test scenarios")
+    parser = argparse.ArgumentParser(description="Dibiran load test scenarios")
     parser.add_argument("--scenario", default=DEFAULT_SCENARIO, choices=["upload", "run_lifecycle", "replay_cancel"])
     parser.add_argument("--requests", type=int, default=DEFAULT_REQUESTS)
     parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY)

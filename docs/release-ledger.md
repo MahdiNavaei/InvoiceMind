@@ -179,3 +179,13 @@ GitHub Actions CI #160 passed at the code head above: backend `78 passed, 1 warn
 Synthetic-only screenshots: artifact `invoicemind-browser-e2e-screenshots` (1,985,025 bytes, SHA-256 `ba03c1d61f6803953f33e5010124066037ff900f4685a9592a6f33b756d7ce5b`, retained through 2027-01-12) in [CI #160](https://github.com/MahdiNavaei/NavaInvoiceProof/actions/runs/52549011128).
 
 Limits: exact content hashes are unavailable for uploads predating this feature, and the detector examines at most the latest 500 runs. Those cases are flagged for reviewer disposition and cannot be described as clean automated non-matches. This does not establish fraud, accounting accuracy, live provider inference, Persian OCR, production readiness, or a contrast audit. The PR remains draft for independent review.
+
+
+## Checkpoint — exact duplicate keys and Dibiran identity
+
+- Date comparison now parses delimited calendar dates before normalization, requires an explicit calendar, validates Gregorian dates, bounds Jalali dates, and leaves malformed or ambiguous values unknown. Persian digits normalize consistently.
+- Duplicate amount keys use bounded exact Decimal tuple canonicalization rather than context-rounded normalization. Invalid values and extreme exponents are unknown; distinct large fractional values remain distinct.
+- Added regression cases for January 11 versus November 1, malformed/mixed separators, explicit Jalali dates and Persian digits, large distinct decimals, and invalid/unbounded values. Removed a duplicated appended copy of this test block. Added approval regression proving missing identity and absent hash cannot bypass the incomplete-invoice gate.
+- Updated user-facing product identity to Dibiran (دبیران) and the subtitle “Intelligent Invoice Processing & Review”. Preserved `INVOICEMIND_*` environment names, API paths, database/storage compatibility names, package identifiers, and the historical v0.3.0 tag.
+- Updated export eligibility copy to require latest explicit approval and current duplicate disposition; run detail labels configured version metadata as not proof of model invocation. Persian operational labels now translate surrounding UI while preserving technical status and reason codes. Mobile tables wrap long values and navigation uses a compact layout.
+- This checkpoint does not establish a live model call, Persian OCR, provider accuracy, deployment readiness, name/trademark clearance, or release approval. Verify consolidated GitHub Actions and synthetic browser screenshots before reporting acceptance.

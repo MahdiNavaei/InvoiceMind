@@ -3,7 +3,7 @@ export type Lang = "en" | "fa";
 type Dictionary = Record<string, string>;
 
 const en: Dictionary = {
-  appName: "InvoiceMind",
+  appName: "Dibiran",
   dashboard: "Dashboard",
   upload: "Upload",
   runs: "Runs",
@@ -30,7 +30,7 @@ const en: Dictionary = {
 };
 
 const fa: Dictionary = {
-  appName: "اینویس‌مایند",
+  appName: "دبیران",
   dashboard: "داشبورد",
   upload: "بارگذاری",
   runs: "اجراها",

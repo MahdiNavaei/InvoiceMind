@@ -25,7 +25,7 @@ const monoFont = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "InvoiceMind",
+  title: "Dibiran",
   description: "Bilingual invoice processing cockpit"
 };
 

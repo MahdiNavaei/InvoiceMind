@@ -33,6 +33,6 @@ export async function POST(request: NextRequest) {
     });
     return response;
   } catch {
-    return NextResponse.json({ error: "InvoiceMind API is unavailable." }, { status: 503 });
+    return NextResponse.json({ error: "Dibiran service is unavailable." }, { status: 503 });
   }
 }

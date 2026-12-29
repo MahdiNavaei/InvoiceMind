@@ -31,7 +31,7 @@ export function LoginForm({ lang }: { lang: Lang }) {
   return (
     <main className="login-page" dir={fa ? "rtl" : "ltr"}>
       <section className="login-card">
-        <p className="eyebrow">InvoiceMind · {fa ? "عملیات مالی" : "FINANCE OPERATIONS"}</p>
+        <p className="eyebrow">Dibiran · {fa ? "پردازش و بازبینی هوشمند فاکتور" : "Intelligent Invoice Processing & Review"}</p>
         <h1>{fa ? "ورود امن" : "Sign in securely"}</h1>
         <p className="muted">{fa ? "با حساب سازمانی خود وارد شوید." : "Use your organization account to continue."}</p>
         <form onSubmit={submit}>
