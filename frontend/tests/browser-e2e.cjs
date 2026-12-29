@@ -62,9 +62,14 @@ async function waitForRunSource(runId) {
     const source = await fetch("http://127.0.0.1:8000/v1/runs/" + encodeURIComponent(runId) + "/source", {
       headers: { Authorization: "Bearer " + token },
     });
-    if (source.ok) {
+    const runResponse = await fetch("http://127.0.0.1:8000/v1/runs/" + encodeURIComponent(runId), {
+      headers: { Authorization: "Bearer " + token },
+    });
+    if (source.ok && runResponse.ok) {
       const payload = await source.json();
-      if (payload.pages?.some((page) => page.text.includes("Vendor: Example Supply"))) return;
+      const run = await runResponse.json();
+      if (payload.pages?.some((page) => page.text.includes("Vendor: Example Supply"))
+        && ["SUCCESS", "WARN", "NEEDS_REVIEW"].includes(run.status) && run.result) return;
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
@@ -203,7 +208,6 @@ async function screenshot(page, name, width, height, expectedDir) {
     const approverContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const approverPage = await approverContext.newPage();
     await login(approverPage, ...users.approver);
-    const detailUrl = baseUrl + detailPath;
     await approverPage.goto(detailUrl);
     await approverPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor();
     const approvalBeforeDisposition = await approverPage.evaluate(async ({ id, revision }) => {
