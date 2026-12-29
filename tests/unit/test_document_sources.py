@@ -55,7 +55,7 @@ def test_pdf_pages_keep_separate_provenance(monkeypatch, tmp_path):
 def test_image_ocr_returns_configured_language_confidence_and_regions(monkeypatch, tmp_path):
     import struct
     import zlib
-    import pytesseract
+    import subprocess
 
     image_path = tmp_path / "synthetic.png"
     def chunk(kind, data):
@@ -71,24 +71,20 @@ def test_image_ocr_returns_configured_language_confidence_and_regions(monkeypatc
     image_path.write_bytes(png)
     seen = {}
 
-    def fake_data(image, *, lang, output_type, timeout, config):
-        seen.update(lang=lang, timeout=timeout)
-        return {
-            "text": ["Total:", "12.50"],
-            "conf": ["90", "80"],
-            "left": [1, 30],
-            "top": [2, 2],
-            "width": [25, 30],
-            "height": [10, 10],
-            "block_num": [1, 1],
-            "par_num": [1, 1],
-            "line_num": [1, 1],
-        }
+    def fake_run(command, *, check, capture_output, text, encoding, timeout):
+        seen.update(command=command, timeout=timeout)
+        output = (
+            "level\\tpage_num\\tblock_num\\tpar_num\\tline_num\\tword_num\\tleft\\ttop\\twidth\\theight\\tconf\\ttext\\n"
+            "5\\t1\\t1\\t1\\t1\\t1\\t1\\t2\\t25\\t10\\t90\\tTotal:\\n"
+            "5\\t1\\t1\\t1\\t1\\t2\\t30\\t2\\t30\\t10\\t80\\t12.50\\n"
+        )
+        return subprocess.CompletedProcess(command, 0, stdout=output)
 
-    monkeypatch.setattr(pytesseract, "image_to_data", fake_data)
+    monkeypatch.setattr("app.services.document_sources.subprocess.run", fake_run)
     source = _read(image_path)
     assert source["provider"] == "tesseract"
-    assert seen == {"lang": "eng+fas", "timeout": 3}
+    assert seen["command"][seen["command"].index("-l") + 1] == "eng+fas"
+    assert seen["timeout"] == 3
     assert source["confidence"] == 0.85
     assert source["details"]["pages"][0]["words"][1]["bbox"] == {
         "x": 30, "y": 2, "width": 30, "height": 10
