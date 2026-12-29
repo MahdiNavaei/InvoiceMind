@@ -26,7 +26,11 @@ def _sample_payload() -> bytes:
 
 
 async def get_token(client: httpx.AsyncClient) -> str:
-    r = await client.post("/v1/auth/token", json={"username": "admin", "password": "admin123"})
+    username = os.getenv("INVOICEMIND_LOAD_USERNAME", "admin")
+    password = os.getenv("INVOICEMIND_LOAD_PASSWORD")
+    if not password:
+        raise RuntimeError("Set INVOICEMIND_LOAD_PASSWORD for the disposable load-test account")
+    r = await client.post("/v1/auth/token", json={"username": username, "password": password})
     r.raise_for_status()
     return r.json()["access_token"]
 
