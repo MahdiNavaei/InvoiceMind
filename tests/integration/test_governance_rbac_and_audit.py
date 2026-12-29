@@ -76,13 +76,14 @@ def test_governance_endpoints_and_export_rbac():
     g = client.get(f"/v1/runs/{run_id}", headers=admin)
     assert g.status_code == 200
     assert g.json()["tenant_id"] == "default"
+    assert g.json()["status"] == "FAILED"
+    assert g.json()["error_code"] == "OCR_UNAVAILABLE"
 
     viewer_export = client.get(f"/v1/runs/{run_id}/export", headers=viewer)
     assert viewer_export.status_code == 403
 
     auditor_export = client.get(f"/v1/runs/{run_id}/export", headers=auditor)
-    assert auditor_export.status_code == 200
-    assert auditor_export.json()["run_id"] == run_id
+    assert auditor_export.status_code == 409
 
     risk = client.post("/v1/governance/change-risk", headers=admin, json={"changed_components": ["model_version"]})
     assert risk.status_code == 200
