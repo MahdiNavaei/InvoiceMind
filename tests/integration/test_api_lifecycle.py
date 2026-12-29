@@ -206,7 +206,7 @@ def test_sessions_are_revocable_and_users_are_tenant_scoped():
     assert client.get("/v1/health", headers=headers).status_code in {200, 404}
     logout = client.post("/v1/auth/logout", headers=headers)
     assert logout.status_code == 200
-    assert client.get("/v1/metrics", headers=headers).status_code == 401
+    assert client.get("/v1/audit/events", headers=headers).status_code == 401
 
 
 def test_cross_tenant_document_and_run_access_are_hidden():
