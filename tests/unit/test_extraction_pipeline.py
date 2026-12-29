@@ -96,6 +96,7 @@ def test_total_mismatch_is_warning_and_maps_to_warn_status():
         "tax": 8,
         "total": 150,
         "currency": "USD",
+        "currency_unit": "USD",
         "evidence": [],
     }
     assert required_field_coverage(result) == 1.0
