@@ -273,6 +273,9 @@ def _verified_model_evidence(
                 continue
             if field_value is not None and not _value_appears_in_quote(field_value, quote):
                 continue
+            bbox = _bbox_for_span(next((page for page in pages if int(page.get("page", 1)) == page_number), {}), region["start"], region["end"])
+            if bbox:
+                region = {**region, "bbox": bbox}
             valid.append({"page": page_number, "snippet": quote, "region": region})
         output[key] = valid
         if field_value is not None and not valid:
@@ -287,6 +290,26 @@ def _region_matches_quote(region: Any, source: str, quote: str) -> bool:
         return False
     start, end = region.get("start"), region.get("end")
     return isinstance(start, int) and isinstance(end, int) and 0 <= start < end <= len(source) and source[start:end] == quote
+
+
+def _bbox_for_span(page: dict[str, Any], start: int, end: int) -> dict[str, int] | None:
+    boxes = [
+        word.get("bbox")
+        for word in page.get("words", [])
+        if isinstance(word, dict)
+        and isinstance(word.get("start"), int)
+        and isinstance(word.get("end"), int)
+        and word["start"] < end
+        and word["end"] > start
+        and isinstance(word.get("bbox"), dict)
+    ]
+    if not boxes:
+        return None
+    left = min(int(box.get("x", 0)) for box in boxes)
+    top = min(int(box.get("y", 0)) for box in boxes)
+    right = max(int(box.get("x", 0)) + int(box.get("width", 0)) for box in boxes)
+    bottom = max(int(box.get("y", 0)) + int(box.get("height", 0)) for box in boxes)
+    return {"x": left, "y": top, "width": right - left, "height": bottom - top}
 
 
 def _value_appears_in_quote(value: Any, quote: str) -> bool:
@@ -724,9 +747,12 @@ def _find_value_evidence(value: Any, source_pages: list[dict[str, Any]]) -> list
             if quote and _value_appears_in_quote(expected, quote):
                 start = source.find(quote)
                 if start >= 0:
-                    return [{"page": page_number, "snippet": quote, "region": {
-                        "kind": "text_span", "start": start, "end": start + len(quote),
-                    }}]
+                    end = start + len(quote)
+                    region = {"kind": "text_span", "start": start, "end": end}
+                    bbox = _bbox_for_span(page, start, end)
+                    if bbox:
+                        region["bbox"] = bbox
+                    return [{"page": page_number, "snippet": quote, "region": region}]
     return []
 
 
