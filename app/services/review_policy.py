@@ -83,7 +83,9 @@ def evaluate_review_decision(
     quality_score: float | None,
 ) -> dict[str, Any]:
     metrics_def = load_metrics_definitions()
-    fields = metrics_def.get("fields", [])
+    fields = list(metrics_def.get("fields", []))
+    if not any(field.get("name") == "currency_unit" for field in fields):
+        fields.append({"name": "currency_unit", "type": "string", "required": True, "critical": True, "weight": 1.0, "evidence_required": True})
     thresholds = {
         "required_field_coverage_threshold": settings.required_field_coverage_threshold,
         "evidence_coverage_threshold": float(
