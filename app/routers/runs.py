@@ -325,6 +325,46 @@ def _correction_supported(field_name: str, value: str, quote: str) -> bool:
 
     return False
 
+
+def _approval_blockers(result: dict) -> list[str]:
+    blockers: list[str] = []
+    evidence = result.get("field_evidence")
+    if not isinstance(evidence, dict):
+        return ["field_evidence"]
+
+    critical = ("vendor_name", "invoice_no", "invoice_date", "total", "currency", "currency_unit")
+    for field_name in critical:
+        value = result.get(field_name)
+        if value is None or not str(value).strip():
+            blockers.append(field_name)
+            continue
+        entries = evidence.get(field_name)
+        valid = False
+        if isinstance(entries, list):
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                quote = entry.get("snippet", entry.get("quote"))
+                if isinstance(quote, str) and _correction_supported(field_name, str(value), quote):
+                    valid = True
+                    break
+        if not valid:
+            blockers.append(f"{field_name}_evidence")
+
+    money = {}
+    for field_name in ("subtotal", "tax", "discount", "total"):
+        value = result.get(field_name)
+        if value is None:
+            continue
+        try:
+            money[field_name] = Decimal(str(value))
+        except InvalidOperation:
+            blockers.append(f"{field_name}_invalid")
+    if all(name in money for name in ("subtotal", "tax", "discount", "total")):
+        if money["subtotal"] + money["tax"] - money["discount"] != money["total"]:
+            blockers.append("amount_arithmetic_mismatch")
+    return blockers
+
 def _apply_review_corrections(result: dict, corrections, pages: list[dict]) -> dict:
     updated = json.loads(json.dumps(result, ensure_ascii=False))
     evidence = updated.setdefault("field_evidence", {})
@@ -431,6 +471,12 @@ def review_run(
         result = _apply_review_corrections(result, payload.corrections, _source_pages_for_run(run_id))
         stored_action = "CORRECTED"
     elif action == "APPROVE":
+        blockers = _approval_blockers(result)
+        if blockers:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"error": "invoice_not_approvable", "fields": blockers},
+            )
         stored_action = "APPROVED"
     else:
         stored_action = "REJECTED"
