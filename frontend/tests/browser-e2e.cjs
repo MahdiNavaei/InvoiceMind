@@ -1,0 +1,207 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+const baseUrl = process.env.E2E_BASE_URL || "http://127.0.0.1:3000";
+const screenshots = process.env.SCREENSHOT_DIR || "artifacts";
+const testPassword = process.env.E2E_PASSWORD || "E2e-reviewer-password-2026";
+const users = {
+  reviewer: [process.env.E2E_REVIEWER || "e2e-reviewer", testPassword],
+  approver: [process.env.E2E_APPROVER || "e2e-approver", testPassword],
+  viewer: [process.env.E2E_VIEWER || "e2e-viewer", testPassword],
+  other: [process.env.E2E_OTHER || "e2e-other", testPassword],
+};
+
+function syntheticPdf(lines) {
+  const ops = ["BT /F1 11 Tf 72 740 Td"];
+  lines.forEach((line, index) => {
+    if (index) ops.push("0 -18 Td");
+    const escaped = line.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+    ops.push("(" + escaped + ") Tj");
+  });
+  ops.push("ET");
+  const stream = ops.join(" ").replace(/[^\x00-\x7f]/g, "?");
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    "<< /Length " + Buffer.byteLength(stream, "latin1") + " >>\nstream\n" + stream + "\nendstream",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  objects.forEach((object, i) => {
+    offsets.push(Buffer.byteLength(pdf, "latin1"));
+    pdf += (i + 1) + " 0 obj\n" + object + "\nendobj\n";
+  });
+  const xref = Buffer.byteLength(pdf, "latin1");
+  pdf += "xref\n0 " + offsets.length + "\n0000000000 65535 f \n";
+  offsets.slice(1).forEach((offset) => { pdf += String(offset).padStart(10, "0") + " 00000 n \n"; });
+  pdf += "trailer\n<< /Size " + offsets.length + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n";
+  return Buffer.from(pdf, "latin1");
+}
+
+async function login(page, username, password) {
+  await page.goto(baseUrl + "/en/login");
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL(baseUrl + "/en/dashboard");
+  await page.getByRole("heading", { name: /Control quality/ }).waitFor();
+}
+
+async function screenshot(page, name, width, height, expectedDir) {
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(150);
+  const layout = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: window.innerWidth }));
+  assert.ok(layout.scroll <= layout.width + 1, name + " horizontal overflow " + layout.scroll + "px > " + layout.width + "px");
+  assert.equal(await page.locator(".app-shell, .login-page").first().getAttribute("dir"), expectedDir);
+  await page.screenshot({ path: path.join(screenshots, name + ".png"), fullPage: true });
+}
+
+(async () => {
+  fs.mkdirSync(screenshots, { recursive: true });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const anon = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const anonPage = await anon.newPage();
+    await anonPage.goto(baseUrl + "/en/dashboard");
+    await anonPage.waitForURL(baseUrl + "/en/login");
+    const blockedLogin = await anon.request.post(baseUrl + "/api/auth/login", {
+      headers: { Origin: "https://attacker.example", "Content-Type": "application/json" },
+      data: JSON.stringify({ username: users.reviewer[0], password: users.reviewer[1] }),
+    });
+    assert.equal(blockedLogin.status(), 403, "Cross-origin login must be rejected");
+    const oversizedLogin = await anon.request.post(baseUrl + "/api/auth/login", {
+      headers: { Origin: baseUrl, "Content-Type": "application/json" }, data: "x".repeat(4096),
+    });
+    assert.equal(oversizedLogin.status(), 413, "Oversized login body must be rejected");
+    await anonPage.getByLabel("Username").focus();
+    await anonPage.keyboard.press("Tab");
+    assert.equal(await anonPage.evaluate(() => document.activeElement && document.activeElement.id), "password", "Login form must be keyboard navigable");
+    await screenshot(anonPage, "login-en-1440", 1440, 1000, "ltr");
+
+    const reviewerContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const reviewerPage = await reviewerContext.newPage();
+    await login(reviewerPage, ...users.reviewer);
+
+    await reviewerPage.goto(baseUrl + "/en/upload");
+    await reviewerPage.locator('input[type="file"]').setInputFiles({
+      name: "synthetic-review.pdf",
+      mimeType: "application/pdf",
+      buffer: syntheticPdf([
+        "Vendor: Example Supply",
+        "Invoice No: EX-E2E-100",
+        "Invoice Date: 2026-03-14",
+        "Subtotal: 100.00 USD",
+        "Tax: 25.50 USD",
+        "Total: 125.50 USD",
+      ]),
+    });
+    await reviewerPage.getByRole("button", { name: "Submit Document" }).click();
+    await reviewerPage.getByText("Document was accepted successfully.").waitFor({ timeout: 15000 });
+    const detailLink = reviewerPage.getByRole("link", { name: "Open Run Detail" });
+    await detailLink.waitFor();
+    const detailPath = await detailLink.getAttribute("href");
+    const runId = decodeURIComponent(new URL(detailPath, baseUrl).pathname.split("/").pop());
+    await reviewerPage.goto(baseUrl + "/en/runs");
+    await reviewerPage.getByRole("link", { name: runId }).waitFor({ timeout: 8000 });
+    await reviewerPage.goto(baseUrl + detailPath);
+    await reviewerPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor({ timeout: 15000 });
+    await reviewerPage.getByLabel("OCR source text").getByText("Vendor: Example Supply").waitFor();
+
+    await reviewerPage.getByLabel("Field").selectOption("vendor_name");
+    await reviewerPage.getByLabel("Corrected value").fill("Example Supply");
+    await reviewerPage.getByLabel("Exact source quote with its field label").fill("Vendor: Example Supply");
+    await reviewerPage.getByLabel("Reason for action").fill("Verified vendor on source document");
+    await reviewerPage.getByRole("button", { name: "Save correction" }).click();
+    await reviewerPage.getByText("Revision 1 saved.").waitFor();
+
+    const detailUrl = baseUrl + detailPath;
+    const blockedUpload = await reviewerContext.request.post(baseUrl + "/api/invoicemind/upload-and-run", {
+      headers: { Origin: "https://attacker.example" },
+    });
+    assert.equal(blockedUpload.status(), 403, "Cross-origin upload must be rejected");
+    const blockedCorrection = await reviewerContext.request.post(baseUrl + "/api/invoicemind/runs/" + encodeURIComponent(runId) + "/review", {
+      headers: { Origin: "https://attacker.example", "Content-Type": "application/json" },
+      data: JSON.stringify({ action: "APPROVE", reason: "foreign origin", expected_revision: 1 }),
+    });
+    assert.equal(blockedCorrection.status(), 403, "Cross-origin review must be rejected");
+    const approverContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const approverPage = await approverContext.newPage();
+    await login(approverPage, ...users.approver);
+    await approverPage.goto(detailUrl);
+    await approverPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor();
+    const stale = await approverPage.evaluate(async (id) => {
+      const response = await fetch("/api/invoicemind/runs/" + encodeURIComponent(id) + "/review", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "APPROVE", reason: "stale browser revision", expected_revision: 0 })
+      });
+      return response.status;
+    }, runId);
+    assert.equal(stale, 409, "Stale revision should conflict");
+    await approverPage.getByLabel("Reason for action").fill("Verified evidence and amount arithmetic");
+    await approverPage.getByRole("button", { name: "Approve invoice" }).click();
+    await approverPage.getByText("Revision 2 saved.").waitFor({ timeout: 8000 });
+
+    await approverPage.reload();
+    await approverPage.getByText("Export payload is available for this run.").waitFor({ timeout: 8000 });
+    await reviewerPage.reload();
+    await reviewerPage.getByLabel("Field").selectOption("total");
+    await reviewerPage.getByLabel("Corrected value").fill("125.50");
+    await reviewerPage.getByLabel("Exact source quote with its field label").fill("Total: 125.50 USD");
+    await reviewerPage.getByLabel("Reason for action").fill("Reconfirming total against source");
+    await reviewerPage.getByRole("button", { name: "Save correction" }).click();
+    await reviewerPage.getByText("Revision 3 saved.").waitFor();
+    await approverPage.reload();
+    await approverPage.getByText("Export is not ready yet").waitFor({ timeout: 8000 });
+
+    await screenshot(reviewerPage, "review-en-1440", 1440, 1000, "ltr");
+    await screenshot(reviewerPage, "review-en-1024", 1024, 900, "ltr");
+    await screenshot(reviewerPage, "review-en-390", 390, 844, "ltr");
+
+    const viewerContext = await browser.newContext();
+    const viewerPage = await viewerContext.newPage();
+    await login(viewerPage, ...users.viewer);
+    await viewerPage.goto(detailUrl);
+    await viewerPage.getByText("Your account role is read-only for this workflow.").waitFor();
+    assert.equal(await viewerPage.getByRole("button", { name: "Approve invoice" }).count(), 0);
+
+    const otherContext = await browser.newContext();
+    const otherPage = await otherContext.newPage();
+    await login(otherPage, ...users.other);
+    await otherPage.goto(detailUrl);
+    await otherPage.getByText("Run detail could not be loaded").waitFor();
+    const apiCrossTenant = await otherPage.evaluate(async (id) => {
+      const response = await fetch("/api/invoicemind/runs/" + encodeURIComponent(id) + "/review");
+      return response.status;
+    }, runId);
+    assert.equal(apiCrossTenant, 404, "Frontend proxy must preserve tenant isolation");
+
+    const expiredContext = await browser.newContext();
+    await expiredContext.addCookies([{ name: "invoicemind_session", value: "expired-session-token", url: baseUrl, httpOnly: true, sameSite: "Lax" }]);
+    const expiredPage = await expiredContext.newPage();
+    await expiredPage.goto(baseUrl + "/en/dashboard");
+    await expiredPage.waitForURL(baseUrl + "/en/login");
+
+    await reviewerPage.goto(baseUrl + "/fa/dashboard");
+    await reviewerPage.getByRole("heading", { name: /کیفیت پردازش/ }).waitFor();
+    await screenshot(reviewerPage, "dashboard-fa-390", 390, 844, "rtl");
+
+    const csrfResponse = await reviewerContext.request.post(baseUrl + "/api/auth/logout", {
+      headers: { Origin: "https://attacker.example" },
+    });
+    const csrf = csrfResponse.status();
+    assert.equal(csrf, 403, "Cross-origin logout must be rejected");
+    await reviewerPage.goto(baseUrl + "/en/dashboard");
+    await reviewerPage.getByRole("button", { name: "Sign out" }).click();
+    await reviewerPage.waitForURL(baseUrl + "/en/login");
+  } finally {
+    await browser.close();
+  }
+  console.log("Browser journey passed; screenshots saved to " + screenshots);
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

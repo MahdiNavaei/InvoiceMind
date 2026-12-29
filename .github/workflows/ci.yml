@@ -75,3 +75,75 @@ jobs:
           sleep 3
           python tools/perf/load_test.py --scenario upload --requests 6 --concurrency 2 --timeout 60
           python tools/perf/load_test.py --scenario run_lifecycle --requests 4 --concurrency 2 --timeout 60
+
+
+  browser-e2e:
+    runs-on: ubuntu-24.04
+    needs: [backend-tests, frontend-tests]
+    timeout-minutes: 25
+    env:
+      INVOICEMIND_ENV: test
+      INVOICEMIND_DB_URL: sqlite:///./browser-e2e.db
+      INVOICEMIND_STORAGE_ROOT: ./browser-e2e-storage
+      INVOICEMIND_JWT_SECRET: browser-e2e-only-secret-please-rotate-2026
+      INVOICEMIND_OCR_LANGUAGES: eng
+      INVOICEMIND_BOOTSTRAP_USERS_JSON: '[{"username":"e2e-reviewer","password":"E2e-reviewer-password-2026","tenant_id":"default","roles":["Reviewer"]},{"username":"e2e-approver","password":"E2e-reviewer-password-2026","tenant_id":"default","roles":["Approver"]},{"username":"e2e-viewer","password":"E2e-reviewer-password-2026","tenant_id":"default","roles":["Viewer"]},{"username":"e2e-other","password":"E2e-reviewer-password-2026","tenant_id":"tenant-b","roles":["Viewer"]}]'
+      INVOICEMIND_API_BASE_URL: http://127.0.0.1:8000
+      E2E_BASE_URL: http://127.0.0.1:3000
+      E2E_PASSWORD: E2e-reviewer-password-2026
+      SCREENSHOT_DIR: artifacts
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Start isolated backend
+        run: |
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/invoicemind-e2e-api.log 2>&1 &
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8000/ready >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/invoicemind-e2e-api.log
+          exit 1
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm install
+      - name: Install Chromium test runtime
+        working-directory: frontend
+        run: |
+          npm install --no-save --package-lock=false playwright@1.52.0
+          npx playwright install --with-deps chromium
+      - name: Build production frontend
+        working-directory: frontend
+        run: npm run build
+      - name: Start production frontend
+        working-directory: frontend
+        run: |
+          nohup npm start -- --hostname 127.0.0.1 --port 3000 > /tmp/invoicemind-e2e-web.log 2>&1 &
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:3000/en/login >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/invoicemind-e2e-web.log
+          exit 1
+      - name: Run browser acceptance journey
+        working-directory: frontend
+        run: npm run test:browser
+      - name: Upload synthetic invoice screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: invoicemind-browser-e2e-screenshots
+          path: frontend/artifacts/*.png
+          if-no-files-found: warn
+          retention-days: 14

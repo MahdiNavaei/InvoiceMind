@@ -58,3 +58,15 @@ The frontend job passed at commit \`67a3c92a529df2abcdbb00facb15db22c61fb6bb\` (
 ### Tenant audit assertion
 
 The cross-tenant lifecycle regression now also proves that a tenant B auditor cannot see tenant A's run audit events. CI run #108 passed 68 backend unit/integration tests and frontend TypeScript plus 2 frontend tests; performance smoke is still pending at this checkpoint.
+
+
+## Checkpoint — browser journey and mutation protection
+
+Starting from verified head \`0bcdf689dabcb4fdc96183db464c2f4c36cccd6c\`.
+
+- Added same-origin and Fetch Metadata checks to login, logout, upload/run, cancel/replay, review, and quarantine reprocess mutations.
+- Added streaming body caps for login/action/review JSON and size/declared-length checks for browser uploads.
+- Added a Chromium Playwright acceptance flow against a fresh SQLite DB/storage and disposable bootstrap users. It covers protected and expired sessions, login/logout, cross-origin login/logout/upload/review rejection, oversized login, synthetic PDF intake, run inbox, source view, correction, stale revision conflict, approver role, export invalidation after a new correction, read-only viewer, cross-tenant proxy denial, keyboard traversal, EN LTR and FA RTL layouts, and 1440/1024/390 viewport screenshots.
+- The workflow now builds and starts the production Next frontend, runs the browser journey against the actual API, and uploads synthetic-only screenshots as a 14-day CI artifact.
+
+Pending: CI must execute the production build/browser job. The browser evidence does not certify visual contrast by an automated WCAG audit or live model/Persian OCR. A true two-request concurrent revision race test remains a follow-up.

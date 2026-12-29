@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sessionTokenFromRequest } from "@/lib/session-token";
+import { readBoundedText, rejectCrossOriginMutation } from "@/lib/csrf";
 
 function apiBaseUrl(): string {
   return process.env.INVOICEMIND_API_BASE_URL || "http://localhost:8000";
@@ -11,7 +12,12 @@ type ActionRequest = {
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ runId: string }> }) {
   const { runId } = await params;
-  const body = (await req.json().catch(() => ({}))) as ActionRequest;
+  const csrf = rejectCrossOriginMutation(req);
+  if (csrf) return csrf;
+  const raw = await readBoundedText(req, 2048);
+  if (raw === null) return NextResponse.json({ error: "Request body is too large." }, { status: 413 });
+  let body: ActionRequest;
+  try { body = JSON.parse(raw) as ActionRequest; } catch { return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 }); }
   const action = body.action;
   if (action !== "cancel" && action !== "replay") {
     return NextResponse.json({ error: "action must be cancel or replay" }, { status: 400 });

@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readBoundedText, rejectCrossOriginMutation } from "@/lib/csrf";
 
 function apiBaseUrl(): string {
   return process.env.INVOICEMIND_API_BASE_URL || "http://localhost:8000";
 }
 
 export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => null) as { username?: unknown; password?: unknown } | null;
+  const csrf = rejectCrossOriginMutation(request);
+  if (csrf) return csrf;
+  const raw = await readBoundedText(request, 2048);
+  if (raw === null) return NextResponse.json({ error: "Request body is too large." }, { status: 413 });
+  let body: { username?: unknown; password?: unknown } | null = null;
+  try { body = JSON.parse(raw) as { username?: unknown; password?: unknown }; } catch { return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 }); }
   if (!body || typeof body.username !== "string" || typeof body.password !== "string" ||
       body.username.length < 1 || body.username.length > 128 || body.password.length < 1 || body.password.length > 256) {
     return NextResponse.json({ error: "Enter a valid username and password." }, { status: 400 });

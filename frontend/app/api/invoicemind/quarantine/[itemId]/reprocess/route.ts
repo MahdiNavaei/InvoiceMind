@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sessionTokenFromRequest } from "@/lib/session-token";
+import { rejectCrossOriginMutation } from "@/lib/csrf";
 
 function apiBaseUrl(): string {
   return process.env.INVOICEMIND_API_BASE_URL || "http://localhost:8000";
@@ -7,6 +8,8 @@ function apiBaseUrl(): string {
 
 export async function POST(req: Request, { params }: { params: Promise<{ itemId: string }> }) {
   const { itemId } = await params;
+  const csrf = rejectCrossOriginMutation(req);
+  if (csrf) return csrf;
   const token = sessionTokenFromRequest(req);
   if (!token) {
     return NextResponse.json({ error: "cannot acquire backend token" }, { status: 500 });
