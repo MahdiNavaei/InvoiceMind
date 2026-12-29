@@ -69,8 +69,10 @@ def test_governance_endpoints_and_export_rbac():
     assert denied.status_code == 403
 
     verify = client.get("/v1/audit/verify", headers=auditor)
-    assert verify.status_code == 200
-    assert "valid" in verify.json()
+    assert verify.status_code == 403
+    verify_admin = client.get("/v1/audit/verify", headers=admin)
+    assert verify_admin.status_code == 200
+    assert "valid" in verify_admin.json()
 
     run_id = _create_completed_run(admin)
     g = client.get(f"/v1/runs/{run_id}", headers=admin)
