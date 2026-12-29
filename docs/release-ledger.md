@@ -105,3 +105,8 @@ CI run #116 passed production build and the inbox listing flow, then the browser
 ### Browser journey: asynchronous source readiness
 
 CI run #117 completed the production build and intake/inbox checks, then timed out because the detail page rendered before background extraction had written source artifacts. The browser flow now reloads the actual detail route while the background run completes, then asserts the source text is present before attempting a correction. No screenshot was produced in #117.
+
+
+### Browser journey: wait before server rendering
+
+CI run #118 confirmed the first detail page was sometimes rendered before the asynchronous worker wrote OCR/source artifacts; reloading that page was unreliable under the test run. The test now polls the isolated backend source endpoint with the disposable reviewer session before opening the detail page. The visual review itself still runs through the browser, and the UI must render the already-produced source text before correction.

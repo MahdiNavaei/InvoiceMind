@@ -51,6 +51,26 @@ async function login(page, username, password) {
   await page.getByRole("heading", { name: /Control quality/ }).waitFor();
 }
 
+async function waitForRunSource(runId) {
+  const response = await fetch("http://127.0.0.1:8000/v1/auth/token", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: users.reviewer[0], password: users.reviewer[1] }),
+  });
+  assert.equal(response.status, 200, "Reviewer test account should authenticate to the isolated API");
+  const token = (await response.json()).access_token;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const source = await fetch("http://127.0.0.1:8000/v1/runs/" + encodeURIComponent(runId) + "/source", {
+      headers: { Authorization: "Bearer " + token },
+    });
+    if (source.ok) {
+      const payload = await source.json();
+      if (payload.pages?.some((page) => page.text.includes("Vendor: Example Supply"))) return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("Synthetic invoice run did not produce source evidence within 10 seconds");
+}
+
 async function screenshot(page, name, width, height, expectedDir) {
   await page.setViewportSize({ width, height });
   await page.waitForTimeout(150);
@@ -102,19 +122,13 @@ async function screenshot(page, name, width, height, expectedDir) {
     await detailLink.waitFor();
     const detailPath = await detailLink.getAttribute("href");
     const runId = decodeURIComponent(new URL(detailPath, baseUrl).pathname.split("/").pop());
+    await waitForRunSource(runId);
     await reviewerPage.goto(baseUrl + "/en/runs");
     await reviewerPage.getByRole("link", { name: runId }).waitFor({ timeout: 8000 });
     await reviewerPage.goto(baseUrl + detailPath);
     await reviewerPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor({ timeout: 15000 });
     const sourceView = reviewerPage.getByLabel("OCR source text");
-    let sourceReady = false;
-    for (let attempt = 0; attempt < 20; attempt++) {
-      if ((await sourceView.innerText()).includes("Vendor: Example Supply")) { sourceReady = true; break; }
-      await reviewerPage.waitForTimeout(250);
-      await reviewerPage.reload();
-      await reviewerPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor();
-    }
-    assert.ok(sourceReady, "Run source should appear after asynchronous processing");
+    assert.ok((await sourceView.innerText()).includes("Vendor: Example Supply"), "Detail page should render source evidence");
 
     await reviewerPage.locator("#review-field").selectOption("vendor_name");
     await reviewerPage.getByLabel("Corrected value").fill("Example Supply");
