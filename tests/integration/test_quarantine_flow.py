@@ -21,7 +21,7 @@ from app.main import create_app
 client = TestClient(create_app())
 
 
-def auth_header(username: str = "admin", password: str = "admin123") -> dict:
+def auth_header(username: str = "admin", password: str = "Test-admin-password-2026") -> dict:
     r = client.post("/v1/auth/token", json={"username": username, "password": password})
     assert r.status_code == 200
     token = r.json()["access_token"]
