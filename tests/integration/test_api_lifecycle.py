@@ -7,6 +7,7 @@ from pathlib import Path
 os.environ["INVOICEMIND_DB_URL"] = "sqlite:///./test_invoicemind.db"
 os.environ["INVOICEMIND_STORAGE_ROOT"] = "./test_storage"
 os.environ["INVOICEMIND_JWT_SECRET"] = "test-secret"
+os.environ["INVOICEMIND_BOOTSTRAP_USERS_JSON"] = '[{"username":"admin","password":"Test-admin-password-2026","tenant_id":"tenant-a","roles":["Admin"]},{"username":"reviewer","password":"Test-reviewer-password-2026","tenant_id":"tenant-a","roles":["Reviewer"]},{"username":"approver","password":"Test-approver-password-2026","tenant_id":"tenant-a","roles":["Approver"]},{"username":"viewer","password":"Test-viewer-password-2026","tenant_id":"tenant-a","roles":["Viewer"]},{"username":"auditor-b","password":"Test-auditor-password-2026","tenant_id":"tenant-b","roles":["Auditor"]}]'
 
 db_path = Path("test_invoicemind.db")
 if db_path.exists():
@@ -25,7 +26,7 @@ import app.orchestrator as orchestrator
 client = TestClient(create_app())
 
 
-def auth_header(username: str = "admin", password: str = "admin123") -> dict:
+def auth_header(username: str = "admin", password: str = "Test-admin-password-2026") -> dict:
     r = client.post("/v1/auth/token", json={"username": username, "password": password})
     assert r.status_code == 200
     token = r.json()["access_token"]
@@ -196,3 +197,40 @@ def test_retry_on_transient_ocr_failure():
         assert len(ocr_attempts) >= 2
     finally:
         orchestrator.run_ocr = original_run_ocr
+
+
+def test_sessions_are_revocable_and_users_are_tenant_scoped():
+    login = client.post("/v1/auth/token", json={"username": "admin", "password": "wrong-password"})
+    assert login.status_code == 401
+    headers = auth_header()
+    assert client.get("/v1/health", headers=headers).status_code in {200, 404}
+    logout = client.post("/v1/auth/logout", headers=headers)
+    assert logout.status_code == 200
+    assert client.get("/v1/metrics", headers=headers).status_code == 401
+
+
+def test_cross_tenant_document_and_run_access_are_hidden():
+    owner = auth_header()
+    upload = client.post("/v1/documents", content=valid_png_payload(), headers={
+        **owner, "Content-Type":"application/octet-stream", "X-Filename":"tenant-a.png", "X-Content-Type":"image/png"})
+    assert upload.status_code == 200
+    doc_id = upload.json()["id"]
+    run = client.post(f"/v1/documents/{doc_id}/runs", headers=owner)
+    assert run.status_code == 200
+    other = auth_header("auditor-b", "Test-auditor-password-2026")
+    assert client.get(f"/v1/documents/{doc_id}", headers=other).status_code == 404
+    assert client.get(f"/v1/runs/{run.json()['run_id']}", headers=other).status_code == 404
+    assert client.get(f"/v1/runs/{run.json()['run_id']}/review", headers=other).status_code == 404
+    assert client.get(f"/v1/runs/{run.json()['run_id']}/export", headers=other).status_code == 404
+
+
+def test_passwords_are_stored_as_hashes():
+    from app.database import SessionLocal
+    from app.models import User
+    db = SessionLocal()
+    try:
+        admin = db.query(User).filter(User.username == "admin").one()
+        assert admin.password_hash.startswith("pbkdf2_sha256$")
+        assert "Test-admin-password-2026" not in admin.password_hash
+    finally:
+        db.close()
