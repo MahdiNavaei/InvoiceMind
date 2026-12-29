@@ -6,7 +6,7 @@ function apiBaseUrl(): string {
   return process.env.INVOICEMIND_API_BASE_URL || "http://localhost:8000";
 }
 
-export async function POST(req: Request, { params }: { params: Promise<{ itemId: string }> }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ itemId: string }> }) {
   const { itemId } = await params;
   const csrf = rejectCrossOriginMutation(req);
   if (csrf) return csrf;
