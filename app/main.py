@@ -4,8 +4,9 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from app.config import ensure_storage_dirs, settings, validate_settings
-from app.database import Base, engine
+from app.database import Base, SessionLocal, engine
 from app.routers import auth, documents, governance, health, quarantine, runs
+from app.security import ensure_bootstrap_users
 
 
 def create_app() -> FastAPI:
@@ -14,6 +15,11 @@ def create_app() -> FastAPI:
 
     ensure_storage_dirs()
     Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        ensure_bootstrap_users(db)
+    finally:
+        db.close()
 
     app.include_router(health.router)
     app.include_router(auth.router)
