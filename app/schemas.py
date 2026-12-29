@@ -17,6 +17,46 @@ class TokenResponse(BaseModel):
     message: str
 
 
+class UserCreateRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=128)
+    password: str = Field(min_length=12, max_length=256)
+    roles: list[str] = Field(min_length=1)
+
+
+class UserOut(BaseModel):
+    username: str
+    tenant_id: str
+    roles: list[str]
+
+
+class LogoutResponse(BaseModel):
+    revoked: bool
+
+
+class ReviewFieldCorrection(BaseModel):
+    value: str | None
+    page: int = Field(ge=1)
+    quote: str = Field(min_length=1, max_length=1000)
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+
+
+class ReviewRequest(BaseModel):
+    action: str
+    reason: str = Field(min_length=3, max_length=1000)
+    expected_revision: int = Field(ge=0)
+    corrections: dict[str, ReviewFieldCorrection] = Field(default_factory=dict)
+
+
+class ReviewRevisionOut(BaseModel):
+    revision: int
+    action: str
+    actor: str
+    reason: str
+    result: dict[str, Any]
+    created_at: datetime
+
+
 class DocumentOut(BaseModel):
     id: str
     tenant_id: str
