@@ -267,7 +267,7 @@ def _verified_model_evidence(
     issues: list[str] = []
     known = {"vendor_name", "buyer_name", "invoice_no", "invoice_date", "currency", "currency_unit", "subtotal", "tax", "discount", "total"}
     for index, item in enumerate(result.get("line_items", [])):
-        for field_name in ("unit_price", "amount"):
+        for field_name in ("description", "quantity", "unit_price", "amount"):
             known.add(f"line_items.{index}.{field_name}")
     for key, entries in raw.items():
         if key not in known or not isinstance(entries, list):

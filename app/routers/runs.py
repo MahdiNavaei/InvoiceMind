@@ -38,6 +38,7 @@ from app.schemas import (
 )
 from app.security import require_roles
 from app.services.duplicates import build_duplicate_signal
+from app.services.reconciliation import mark_reconciliation_stale, reconcile_invoice, reconciliation_blockers
 from app.services.storage import load_run_artifact
 
 router = APIRouter(prefix="/v1", tags=["runs"])
@@ -568,7 +569,7 @@ def review_run(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Run has no reviewable result")
 
     action = payload.action.strip().upper()
-    if action not in {"CORRECT", "APPROVE", "REJECT", "DUPLICATE_DISMISS", "DUPLICATE_CONFIRM"}:
+    if action not in {"CORRECT", "APPROVE", "REJECT", "DUPLICATE_DISMISS", "DUPLICATE_CONFIRM", "RECONCILE"}:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unsupported review action")
     roles = set(user["roles"])
     if action == "CORRECT" and not roles.intersection({"Admin", "Reviewer"}):
@@ -577,12 +578,16 @@ def review_run(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Approver role required")
     if action == "REJECT" and not roles.intersection({"Admin", "Reviewer", "Approver"}):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Reviewer or approver role required")
-    if action in {"DUPLICATE_DISMISS", "DUPLICATE_CONFIRM"} and not roles.intersection({"Admin", "Reviewer"}):
+    if action in {"DUPLICATE_DISMISS", "DUPLICATE_CONFIRM", "RECONCILE"} and not roles.intersection({"Admin", "Reviewer"}):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Reviewer role required")
     if action == "CORRECT" and not payload.corrections:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Corrections are required")
     if action != "CORRECT" and payload.corrections:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="This action cannot include corrections")
+    if action == "RECONCILE" and payload.reconciliation is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Reconciliation input is required")
+    if action != "RECONCILE" and payload.reconciliation is not None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Reconciliation input is only valid for RECONCILE")
     if len(payload.corrections) > 50:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Too many corrected fields")
 
@@ -593,7 +598,11 @@ def review_run(
     result = _revision_result(db, latest, run)
     if action == "CORRECT":
         result = _apply_review_corrections(result, payload.corrections, _source_pages_for_run(run_id))
+        result = mark_reconciliation_stale(result)
         stored_action = "CORRECTED"
+    elif action == "RECONCILE":
+        result["_reconciliation"] = reconcile_invoice(result, payload.reconciliation.purchase_order, payload.reconciliation.goods_receipt)
+        stored_action = "RECONCILED"
     elif action in {"DUPLICATE_DISMISS", "DUPLICATE_CONFIRM"}:
         signal = _duplicate_signal(db, run)
         if not _duplicate_review_required(signal):
@@ -611,7 +620,7 @@ def review_run(
         }
         stored_action = "DUPLICATE_DISMISSED" if disposition == "DISMISSED" else "DUPLICATE_CONFIRMED"
     elif action == "APPROVE":
-        blockers = _approval_blockers(result)
+        blockers = _approval_blockers(result) + reconciliation_blockers(result)
         if blockers:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -646,6 +655,10 @@ def review_run(
             run.result_json = json.dumps(result, ensure_ascii=False)
             run.review_decision = "APPROVED"
             run.status = "WARN" if run.validation_issues_json and json.loads(run.validation_issues_json) else "SUCCESS"
+        elif stored_action == "RECONCILED":
+            run.result_json = json.dumps(result, ensure_ascii=False)
+            run.review_decision = "RECONCILIATION_RECORDED"
+            run.status = "NEEDS_REVIEW"
         elif stored_action in {"DUPLICATE_DISMISSED", "DUPLICATE_CONFIRMED"}:
             run.result_json = json.dumps(result, ensure_ascii=False)
             run.review_decision = "DUPLICATE_REVIEWED" if stored_action == "DUPLICATE_DISMISSED" else "DUPLICATE_CONFIRMED"
@@ -671,6 +684,8 @@ def review_run(
             "revision": revision.revision_number,
             "reason": revision.reason,
             "corrected_fields": sorted(payload.corrections),
+            "reconciliation_status": result.get("_reconciliation", {}).get("status") if stored_action == "RECONCILED" else None,
+            "reconciliation_input_sha256": result.get("_reconciliation", {}).get("input_sha256") if stored_action == "RECONCILED" else None,
         },
     )
     return ReviewRevisionOut(

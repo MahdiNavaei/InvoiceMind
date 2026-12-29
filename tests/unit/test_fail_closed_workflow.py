@@ -141,3 +141,27 @@ def test_missing_identity_without_hash_cannot_bypass_approval_gate(monkeypatch):
     assert exc.value.detail["error"] == "invoice_not_approvable"
     assert "vendor_name" in exc.value.detail["fields"]
     assert "invoice_no" in exc.value.detail["fields"]
+
+
+def test_reconciliation_action_rejects_viewer_and_cross_tenant_run(monkeypatch):
+    request = ReviewRequest(action="RECONCILE", reason="Check provided records", expected_revision=0, reconciliation={})
+    monkeypatch.setattr(runs, "get_run", lambda *_a, **_k: None)
+    with pytest.raises(HTTPException) as exc:
+        runs.review_run("private-run", payload=request, db=object(), user={"tenant_id":"other","username":"reviewer","roles":["Reviewer"]})
+    assert exc.value.status_code == 404
+
+    run = SimpleNamespace(id="run-1",tenant_id="tenant-a",status="SUCCESS",result_json='{"line_items":[]}')
+    monkeypatch.setattr(runs,"get_run",lambda *_a,**_k:run)
+    with pytest.raises(HTTPException) as exc:
+        runs.review_run("run-1",payload=request,db=object(),user={"tenant_id":"tenant-a","username":"viewer","roles":["Viewer"]})
+    assert exc.value.status_code == 403
+
+
+def test_reconciliation_review_uses_revision_conflict_guard(monkeypatch):
+    run=SimpleNamespace(id="run-1",tenant_id="tenant-a",status="SUCCESS",result_json='{"line_items":[]}')
+    monkeypatch.setattr(runs,"get_run",lambda *_a,**_k:run)
+    monkeypatch.setattr(runs,"_latest_review_revision",lambda *_a,**_k:SimpleNamespace(revision_number=2,result_json=run.result_json))
+    request=ReviewRequest(action="RECONCILE",reason="Check provided records",expected_revision=1,reconciliation={})
+    with pytest.raises(HTTPException) as exc:
+        runs.review_run("run-1",payload=request,db=object(),user={"tenant_id":"tenant-a","username":"reviewer","roles":["Reviewer"]})
+    assert exc.value.status_code == 409

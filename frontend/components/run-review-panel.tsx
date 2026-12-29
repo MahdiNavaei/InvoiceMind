@@ -20,6 +20,8 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
   const [value, setValue] = useState(String(result.total ?? ""));
   const [pageNumber, setPageNumber] = useState(pages?.[0]?.page ?? 1);
   const [quote, setQuote] = useState("");
+  const [purchaseOrderJson, setPurchaseOrderJson] = useState("");
+  const [goodsReceiptJson, setGoodsReceiptJson] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -42,7 +44,7 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
     if (item) { setPageNumber(item.page || 1); setQuote(item.snippet || item.quote || ""); }
     else setQuote("");
   };
-  async function send(action: "CORRECT" | "APPROVE" | "REJECT" | "DUPLICATE_DISMISS" | "DUPLICATE_CONFIRM") {
+  async function send(action: "CORRECT" | "APPROVE" | "REJECT" | "DUPLICATE_DISMISS" | "DUPLICATE_CONFIRM" | "RECONCILE") {
     setBusy(true); setFeedback("");
     try {
       const corrections: Record<string, unknown> = {};
@@ -58,9 +60,21 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
         setFeedback(fa ? "دلیل بازبینی را وارد کنید." : "Enter a review reason.");
         setTone("error"); return;
       }
+      let reconciliation: unknown;
+      if (action === "RECONCILE") {
+        try {
+          reconciliation = {
+            purchase_order: purchaseOrderJson.trim() ? JSON.parse(purchaseOrderJson) : null,
+            goods_receipt: goodsReceiptJson.trim() ? JSON.parse(goodsReceiptJson) : null
+          };
+        } catch {
+          setFeedback(fa ? "فرمت JSON سفارش خرید یا رسید معتبر نیست." : "Purchase order or receipt JSON is invalid.");
+          setTone("error"); return;
+        }
+      }
       const response = await fetch(`/api/invoicemind/runs/${encodeURIComponent(runId)}/review`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, reason, expected_revision: currentRevision, corrections })
+        body: JSON.stringify({ action, reason, expected_revision: currentRevision, corrections, ...(action === "RECONCILE" ? { reconciliation } : {}) })
       });
       const payload = await response.json() as { detail?: unknown; error?: string; revision?: number };
       if (!response.ok) {
@@ -137,6 +151,25 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
             </button>
           </div>
         ) : null}
+      </section>
+      <section className="duplicate-signal" aria-labelledby="reconciliation-title">
+        <h4 id="reconciliation-title">{fa ? "تطبیق سفارش خرید و رسید کالا" : "Purchase order and goods receipt match"}</h4>
+        <p className="muted">{fa ? "با ثبت این اقدام، تطبیق برای تأیید لازم می‌شود. داده‌ها را از اسناد ارائه‌شده وارد کنید؛ سامانه رکورد خرید یا رسیدی نمی‌سازد." : "Submitting this action makes matching required for approval. Enter records from the supplied documents; Dibiran does not create PO or receipt records."}</p>
+        {canCorrect ? <>
+          <div className="field"><label htmlFor="po-record-json">{fa ? "رکورد ساختاریافته سفارش خرید (JSON)" : "User-provided purchase order record (JSON)"}</label><textarea id="po-record-json" rows={4} value={purchaseOrderJson} onChange={(event) => setPurchaseOrderJson(event.target.value)} placeholder='{"reference":"PO-1001","currency":"USD","currency_unit":"USD","lines":[{"line_number":1,"description":"Widget A","quantity":"2","unit_price":"10.00","amount":"20.00"}]}' /></div>
+          <div className="field"><label htmlFor="gr-record-json">{fa ? "رکورد ساختاریافته رسید کالا (JSON)" : "User-provided goods receipt record (JSON)"}</label><textarea id="gr-record-json" rows={3} value={goodsReceiptJson} onChange={(event) => setGoodsReceiptJson(event.target.value)} placeholder='{"reference":"GR-1001","purchase_order_reference":"PO-1001","lines":[{"purchase_order_line_number":1,"received_quantity":"2"}]}' /></div>
+          <button className="btn secondary" type="button" disabled={busy} onClick={() => send("RECONCILE")}>{fa ? "ثبت و اجرای تطبیق" : "Require and run reconciliation"}</button>
+        </> : null}
+        {(() => {
+          const reconciliation = (result._reconciliation || null) as { status?: string; current?: boolean; issues?: string[]; lines?: Array<{ invoice_line?: number; status?: string; issues?: string[] }> } | null;
+          if (!reconciliation) return <p className="muted" role="status">{fa ? "تطبیق سفارش خرید هنوز برای این اجرا لازم نشده است." : "PO and receipt matching has not been required for this run."}</p>;
+          return <div role="status" className={reconciliation.status === "FULL_MATCH" && reconciliation.current ? "review-success" : "form-error"}>
+            <strong>{fa ? "وضعیت تطبیق: " : "Reconciliation status: "}{reconciliation.status || "INSUFFICIENT_EVIDENCE"}</strong>
+            {!reconciliation.current ? <p>{fa ? "این تطبیق پس از تغییر فاکتور قدیمی شده است." : "This reconciliation is stale after an invoice revision."}</p> : null}
+            {reconciliation.issues?.length ? <p>{reconciliation.issues.join(", ")}</p> : null}
+            {reconciliation.lines?.map((line) => <p key={line.invoice_line}>{fa ? "ردیف فاکتور" : "Invoice line"} {line.invoice_line}: {line.status} {line.issues?.join(", ")}</p>)}
+          </div>;
+        })()}
       </section>
       {!pages ? <p className="form-error" role="status">{fa ? "متن منبع برای این اجرا موجود نیست؛ اصلاح و تأیید غیرفعال است." : "Source text is unavailable. Corrections and approval are disabled."}</p> : null}
       {last ? <p className="muted">{fa ? "آخرین اقدام" : "Latest action"}: <strong>{last.action}</strong> · {last.actor} · {last.reason}</p> : <p className="muted">{fa ? "هنوز نسخه بازبینی ثبت نشده است." : "No review revision has been recorded yet."}</p>}

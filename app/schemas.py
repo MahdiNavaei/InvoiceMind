@@ -41,11 +41,43 @@ class ReviewFieldCorrection(BaseModel):
     end: int = Field(gt=0)
 
 
+class ReconciliationLine(BaseModel):
+    line_number: int = Field(ge=1, le=10000)
+    description: str = Field(min_length=1, max_length=300)
+    quantity: str = Field(min_length=1, max_length=48)
+    unit_price: str = Field(min_length=1, max_length=48)
+    amount: str = Field(min_length=1, max_length=48)
+
+
+class PurchaseOrderInput(BaseModel):
+    reference: str = Field(min_length=1, max_length=128)
+    currency: str = Field(min_length=1, max_length=8)
+    currency_unit: str = Field(min_length=1, max_length=12)
+    lines: list[ReconciliationLine] = Field(max_length=100)
+
+
+class GoodsReceiptLine(BaseModel):
+    purchase_order_line_number: int = Field(ge=1, le=10000)
+    received_quantity: str = Field(min_length=1, max_length=48)
+
+
+class GoodsReceiptInput(BaseModel):
+    reference: str = Field(min_length=1, max_length=128)
+    purchase_order_reference: str = Field(min_length=1, max_length=128)
+    lines: list[GoodsReceiptLine] = Field(max_length=100)
+
+
+class ReconciliationInput(BaseModel):
+    purchase_order: PurchaseOrderInput | None = None
+    goods_receipt: GoodsReceiptInput | None = None
+
+
 class ReviewRequest(BaseModel):
     action: str
     reason: str = Field(min_length=3, max_length=1000)
     expected_revision: int = Field(ge=0)
     corrections: dict[str, ReviewFieldCorrection] = Field(default_factory=dict)
+    reconciliation: ReconciliationInput | None = None
 
 
 class ReviewRevisionOut(BaseModel):

@@ -189,3 +189,12 @@ Limits: exact content hashes are unavailable for uploads predating this feature,
 - Updated user-facing product identity to Dibiran (دبیران) and the subtitle “Intelligent Invoice Processing & Review”. Preserved `INVOICEMIND_*` environment names, API paths, database/storage compatibility names, package identifiers, and the historical v0.3.0 tag.
 - Updated export eligibility copy to require latest explicit approval and current duplicate disposition; run detail labels configured version metadata as not proof of model invocation. Persian operational labels now translate surrounding UI while preserving technical status and reason codes. Mobile tables wrap long values and navigation uses a compact layout.
 - This checkpoint does not establish a live model call, Persian OCR, provider accuracy, deployment readiness, name/trademark clearance, or release approval. Verify consolidated GitHub Actions and synthetic browser screenshots before reporting acceptance.
+
+
+## Checkpoint — user-provided PO and receipt reconciliation
+
+- Added deterministic three-way matching from reviewer-submitted structured purchase-order and goods-receipt records to extracted invoice lines. Match keys are exact normalized descriptions; quantities and money use bounded Decimal parsing with no currency/unit conversion. Repeated or missing identities/evidence remain insufficient rather than being guessed.
+- Reconciliation is explicit and versioned using the existing review revision table; submitted PO/receipt records, comparison results, SHA-256 input and invoice snapshot fingerprints, reviewer actor/reason, and status are retained in the tenant-owned run revision. Corrections mark required reconciliation stale. Explicitly required reconciliation must be current and FULL_MATCH for approval; no payment action or automatic data import is performed.
+- Reviewer workbench accepts structured PO and receipt JSON, labels both as user-provided, and shows full/partial/mismatch/insufficient line outcomes in English and Persian. This input form is not ERP connector support.
+- Added service regressions for full, partial, mismatch, missing receipt, missing line evidence, currency/reference mismatch, and approval blocking. Added review role, tenant-not-found, and stale revision conflict checks.
+- Verify CI before treating this checkpoint as tested. Live ERP ingestion, source-file attachment for PO/receipt records, exception approval, and provider-produced line-item evidence remain unverified or deferred.
