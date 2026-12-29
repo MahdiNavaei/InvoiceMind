@@ -452,6 +452,8 @@ def _extract_number_by_keywords(text: str, keywords: tuple[str, ...]) -> float |
 
     for line in lines:
         low = line.lower()
+        if "total" in keywords and ("subtotal" in low or "sub total" in low):
+            continue
         if not any(k in low for k in keywords):
             continue
         matches = number_pattern.findall(line)
