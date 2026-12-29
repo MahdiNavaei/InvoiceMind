@@ -153,3 +153,45 @@ def test_amount_canonicalization_rejects_invalid_and_unbounded_values():
     assert _amount_key("12,34.5") is None
     assert _amount_key("NaN") is None
     assert _amount_key(float("1.25")) is None
+
+
+def test_delimited_gregorian_dates_do_not_collapse_ambiguous_digit_sequences():
+    jan_11 = _date_key({"invoice_date": "2026-1-11", "invoice_date_calendar": "gregorian"})
+    nov_1 = _date_key({"invoice_date": "2026-11-1", "invoice_date_calendar": "gregorian"})
+    assert jan_11 == "gregorian:2026-01-11"
+    assert nov_1 == "gregorian:2026-11-01"
+    assert jan_11 != nov_1
+
+    target = record("run-date-a", "doc-date-a", invoice(date="2026-1-11"))
+    candidate = record("run-date-b", "doc-date-b", invoice(date="2026-11-1"))
+    signal = build_duplicate_signal(target, [target, candidate])
+    assert signal["candidates"][0]["comparisons"]["invoice_date"]["status"] == "different"
+
+
+def test_date_normalization_requires_valid_delimiters_and_explicit_calendar():
+    assert _date_key({"invoice_date": "2026111", "invoice_date_calendar": "gregorian"}) is None
+    assert _date_key({"invoice_date": "2026-1/11", "invoice_date_calendar": "gregorian"}) is None
+    assert _date_key({"invoice_date": "2026-13-1", "invoice_date_calendar": "gregorian"}) is None
+    assert _date_key({"invoice_date": "2026-02-30", "invoice_date_calendar": "gregorian"}) is None
+    assert _date_key({"invoice_date": "2026-01-11", "invoice_date_calendar": None}) is None
+    assert _date_key({"invoice_date": "1404/12/23", "invoice_date_calendar": "jalali"}) == "jalali:1404-12-23"
+    assert _date_key({"invoice_date": "۱۴۰۴-۱۲-۲۳", "invoice_date_calendar": "jalali"}) == "jalali:1404-12-23"
+    assert _date_key({"invoice_date": "1404/13/1", "invoice_date_calendar": "jalali"}) is None
+
+
+def test_amount_canonicalization_is_exact_for_large_finite_decimals():
+    left = _amount_key("12345678901234567890123456789.01")
+    right = _amount_key("12345678901234567890123456789.02")
+    assert left == "12345678901234567890123456789.01"
+    assert right == "12345678901234567890123456789.02"
+    assert left != right
+    assert _amount_key("123.4500") == "123.45"
+    assert _amount_key("0.0000") == "0"
+
+
+def test_amount_canonicalization_rejects_invalid_and_unbounded_values():
+    assert _amount_key("1e100000") is None
+    assert _amount_key("1e-100000") is None
+    assert _amount_key("12,34.5") is None
+    assert _amount_key("NaN") is None
+    assert _amount_key(float("1.25")) is None
