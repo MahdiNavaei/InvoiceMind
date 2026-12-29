@@ -90,6 +90,12 @@ def test_export_api_allows_an_approved_run(monkeypatch):
         lambda *_args, **_kwargs: SimpleNamespace(action="APPROVED", result_json='{"total": 108}'),
     )
     monkeypatch.setattr(runs, "append_audit_event", lambda *args, **kwargs: exported.append((args, kwargs)))
+    monkeypatch.setattr(runs, "_duplicate_signal", lambda *_args, **_kwargs: {
+        "status": "NO_MATCH",
+        "candidate_count": 0,
+        "analysis_fingerprint": "test-no-match",
+        "candidates": [],
+    })
 
     response = runs.export_run_output(
         "run-approved",
