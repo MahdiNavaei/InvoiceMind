@@ -3,15 +3,18 @@ from __future__ import annotations
 import json
 import re
 import sys
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
 from app.config import settings
+from app.services.document_sources import read_document_source
 from services.model_router import select_model_for_extraction
 
 ROOT = Path(__file__).resolve().parents[2]
-REQUIRED_FIELDS = ("vendor_name", "invoice_no", "invoice_date", "total", "currency")
+REQUIRED_FIELDS = ("vendor_name", "invoice_no", "invoice_date", "total", "currency", "currency_unit")
 
 _INVOICE2DATA_DISCOVERED = False
 _INVOICE2DATA_EXTRACT: Callable[..., Any] | None = None
@@ -48,18 +51,19 @@ def ocr_extract_text(file_path: str) -> str:
 
 
 def run_ocr(file_path: str, filename: str | None = None) -> OCRResult:
-    path = Path(file_path)
-    effective_name = filename or path.name
-
-    text_file = _extract_from_plain_text(path)
-    if text_file:
-        return text_file
-
-    tesseract_result = _extract_with_tesseract(path)
-    if tesseract_result:
-        return tesseract_result
-
-    return _deterministic_ocr_fallback(path, effective_name)
+    source = read_document_source(
+        file_path,
+        ocr_languages=settings.ocr_languages,
+        ocr_timeout_seconds=settings.ocr_timeout_seconds,
+        max_pdf_pages=settings.max_pdf_pages,
+        max_image_pixels=settings.max_image_pixels,
+    )
+    return OCRResult(
+        text=source["text"],
+        provider=source["provider"],
+        confidence=source["confidence"],
+        details=source["details"],
+    )
 
 
 def extract_fields(
@@ -87,11 +91,14 @@ def run_structured_extraction(
     language: str,
     file_path: str | None = None,
     ocr_confidence: float = 0.75,
+    source_pages: list[dict[str, Any]] | None = None,
 ) -> StructuredExtractionResult:
+    pages = source_pages or ([{"page": 1, "text": text, "width": None, "height": None, "words": []}] if text.strip() else [])
+    detected_language = _detect_source_language(text)
     selected_model = select_model_for_extraction(
         {
-            "language": language,
-            "pages": 1,
+            "language": detected_language,
+            "pages": len(pages),
             "has_tables": _has_table_hints(text, filename),
             "quality": "high" if ocr_confidence >= settings.low_ocr_confidence_threshold else "low",
         }
@@ -99,40 +106,235 @@ def run_structured_extraction(
 
     raw_data: dict[str, Any] | None = None
     probe_details: dict[str, Any] = {"selected_model_not_invoked": selected_model}
-    if file_path:
+    if file_path and settings.extraction_provider == "deterministic":
         raw_data, probe_details = _try_invoice2data_extract(file_path)
 
-    if raw_data:
-        result = _map_invoice2data_to_invoice_v1(raw_data, text=text, language=language, filename=filename)
-        provider = "invoice2data_template"
-        route_name = "deterministic_rules_review"
-        probe_details["capability"] = "template_parser_not_live_model"
-    else:
-        result = _heuristic_extract(text=text, filename=filename, language=language)
-        provider = "deterministic_rules"
-        route_name = "deterministic_rules_review"
+    if settings.extraction_provider in {"ollama", "openai_compatible"}:
+        from app.services.local_inference import LocalInferenceError, invoke_local_invoice_model
 
-    # No calibrated inference provider is wired into this path. Keep confidence at
-    # zero so a selected model route or a populated template can never imply one ran.
-    confidence = 0.0
+        try:
+            raw_result, provider_details = invoke_local_invoice_model(
+                provider=settings.extraction_provider,
+                base_url=settings.local_model_base_url,
+                model=settings.local_model_name,
+                pages=pages,
+                timeout_seconds=settings.model_timeout_seconds,
+                max_input_chars=settings.max_model_input_chars,
+            )
+            result, evidence_issues = _validate_model_result(raw_result, pages)
+        except LocalInferenceError as exc:
+            raise ExtractionUnavailable(str(exc)) from exc
+        provider = settings.extraction_provider
+        route_name = "local_structured_inference"
+        model_name = provider_details["model"]
+        probe_details = {**provider_details, "evidence_issues": evidence_issues}
+        confidence = 0.0
+    else:
+        if raw_data:
+            result = _map_invoice2data_to_invoice_v1(raw_data, text=text, language=detected_language, filename=filename)
+            provider = "invoice2data_template"
+            probe_details["capability"] = "template_parser_not_live_model"
+        else:
+            result = _heuristic_extract(text=text, filename=filename, language=detected_language)
+            provider = "deterministic_rules"
+        route_name = "deterministic_rules_review"
+        model_name = "not_invoked"
+        confidence = 0.0
+
     result.setdefault("schema_version", "invoice_v1")
-    result["evidence"] = [{"page": 1, "snippet": text[:240]}] if text.strip() else []
-    result["field_evidence"] = _build_field_evidence(result, text)
+    result["evidence"] = [{"page": int(p.get("page", i + 1)), "snippet": str(p.get("text") or "")[:240]} for i, p in enumerate(pages)]
+    if settings.extraction_provider not in {"ollama", "openai_compatible"}:
+        result["field_evidence"] = _build_field_evidence(result, pages)
     result["extraction_meta"] = {
         "provider": provider,
         "ocr_confidence": round(float(ocr_confidence), 4),
         "extraction_confidence": round(float(confidence), 4),
+        "selected_model": model_name,
         "invoice2data_probe": probe_details,
     }
 
     return StructuredExtractionResult(
-        model_name="not_invoked",
+        model_name=model_name,
         route_name=route_name,
         provider=provider,
         confidence=confidence,
         result=result,
         details=probe_details,
     )
+
+
+class ExtractionUnavailable(RuntimeError):
+    pass
+
+
+def _detect_source_language(text: str) -> str:
+    has_persian = bool(re.search(r"[\u0600-\u06ff]", text))
+    has_latin = bool(re.search(r"[A-Za-z]", text))
+    if has_persian and has_latin:
+        return "mixed"
+    if has_persian:
+        return "fa"
+    if has_latin:
+        return "en"
+    return "unknown"
+
+
+def _validate_model_result(payload: dict[str, Any], pages: list[dict[str, Any]]) -> tuple[dict[str, Any], list[str]]:
+    expected = {
+        "vendor_name", "buyer_name", "invoice_no", "invoice_date", "invoice_date_calendar",
+        "subtotal", "tax", "discount", "total", "currency", "currency_unit", "line_items", "field_evidence",
+    }
+    if set(payload) != expected:
+        raise ExtractionUnavailable("model_schema_keys_invalid")
+    for key in ("vendor_name", "buyer_name", "invoice_no", "invoice_date", "invoice_date_calendar", "currency", "currency_unit"):
+        if payload[key] is not None and not isinstance(payload[key], str):
+            raise ExtractionUnavailable(f"model_field_type_invalid:{key}")
+
+    calendar = payload["invoice_date_calendar"]
+    if calendar not in {None, "gregorian", "jalali"}:
+        raise ExtractionUnavailable("model_date_calendar_invalid")
+    invoice_date = payload["invoice_date"]
+    if invoice_date is not None and not _validate_invoice_date(invoice_date, calendar):
+        raise ExtractionUnavailable("model_invoice_date_invalid")
+
+    result = {
+        "schema_version": "invoice_v1",
+        "vendor_name": _nonempty_or_none(payload["vendor_name"]),
+        "buyer_name": _nonempty_or_none(payload["buyer_name"]),
+        "invoice_no": _nonempty_or_none(payload["invoice_no"]),
+        "invoice_date": invoice_date,
+        "invoice_date_calendar": calendar,
+        "currency": payload["currency"],
+        "currency_unit": payload["currency_unit"],
+        "line_items": [],
+    }
+    for key in ("subtotal", "tax", "discount", "total"):
+        try:
+            result[key] = _decimal_text(payload[key]) if payload[key] is not None else None
+        except (InvalidOperation, ValueError, TypeError) as exc:
+            raise ExtractionUnavailable(f"model_amount_invalid:{key}") from exc
+
+    line_items = payload["line_items"]
+    if not isinstance(line_items, list):
+        raise ExtractionUnavailable("model_line_items_invalid")
+    for item in line_items:
+        if not isinstance(item, dict) or set(item) != {"description", "quantity", "unit_price", "amount"}:
+            raise ExtractionUnavailable("model_line_item_schema_invalid")
+        if not isinstance(item["description"], str):
+            raise ExtractionUnavailable("model_line_item_description_invalid")
+        normalized_item = {"description": item["description"].strip()}
+        for key in ("quantity", "unit_price", "amount"):
+            try:
+                normalized_item[key] = _decimal_text(item[key]) if item[key] is not None else None
+            except (InvalidOperation, ValueError, TypeError) as exc:
+                raise ExtractionUnavailable(f"model_line_item_value_invalid:{key}") from exc
+        result["line_items"].append(normalized_item)
+
+    evidence, evidence_issues = _verified_model_evidence(payload["field_evidence"], result, pages)
+    result["field_evidence"] = evidence
+    if result["currency"] not in {None, "USD", "EUR", "GBP", "IRR"}:
+        raise ExtractionUnavailable("model_currency_unsupported")
+    if result["currency_unit"] not in {None, "USD", "EUR", "GBP", "rial", "toman"}:
+        raise ExtractionUnavailable("model_currency_unit_unsupported")
+    return result, evidence_issues
+
+
+def _verified_model_evidence(
+    raw: Any,
+    result: dict[str, Any],
+    pages: list[dict[str, Any]],
+) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
+    if not isinstance(raw, dict):
+        raise ExtractionUnavailable("model_evidence_invalid")
+    page_map = {int(page.get("page", i + 1)): str(page.get("text") or "") for i, page in enumerate(pages)}
+    output: dict[str, list[dict[str, Any]]] = {}
+    issues: list[str] = []
+    known = {"vendor_name", "buyer_name", "invoice_no", "invoice_date", "currency", "currency_unit", "subtotal", "tax", "discount", "total"}
+    for index, item in enumerate(result.get("line_items", [])):
+        for field_name in ("unit_price", "amount"):
+            known.add(f"line_items.{index}.{field_name}")
+    for key, entries in raw.items():
+        if key not in known or not isinstance(entries, list):
+            issues.append(str(key))
+            continue
+        field_value: Any = result.get(key)
+        if key.startswith("line_items."):
+            _, index, name = key.split(".")
+            field_value = result["line_items"][int(index)].get(name)
+        valid: list[dict[str, Any]] = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            page_number, quote, region = entry.get("page"), entry.get("quote"), entry.get("region")
+            if not isinstance(page_number, int) or page_number not in page_map or not isinstance(quote, str):
+                continue
+            source = page_map[page_number]
+            if not quote.strip() or quote not in source or not _region_matches_quote(region, source, quote):
+                continue
+            if field_value is not None and not _value_appears_in_quote(field_value, quote):
+                continue
+            valid.append({"page": page_number, "snippet": quote, "region": region})
+        output[key] = valid
+        if field_value is not None and not valid:
+            issues.append(key)
+    for key in known:
+        output.setdefault(key, [])
+    return output, issues
+
+
+def _region_matches_quote(region: Any, source: str, quote: str) -> bool:
+    if not isinstance(region, dict) or region.get("kind") != "text_span":
+        return False
+    start, end = region.get("start"), region.get("end")
+    return isinstance(start, int) and isinstance(end, int) and 0 <= start < end <= len(source) and source[start:end] == quote
+
+
+def _value_appears_in_quote(value: Any, quote: str) -> bool:
+    expected = str(value).strip()
+    if expected.casefold() in quote.casefold():
+        return True
+    if isinstance(value, str):
+        try:
+            expected_decimal = Decimal(value)
+        except InvalidOperation:
+            return False
+        for token in re.findall(r"[-+]?\d[\d,]*(?:\.\d+)?", _normalize_digits(quote)):
+            try:
+                if Decimal(token.replace(",", "")) == expected_decimal:
+                    return True
+            except InvalidOperation:
+                continue
+    return False
+
+
+def _nonempty_or_none(value: str | None) -> str | None:
+    return value.strip() if value and value.strip() else None
+
+
+def _validate_invoice_date(value: str, calendar: str | None) -> bool:
+    match = re.fullmatch(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", value.strip())
+    if not match or calendar is None:
+        return False
+    year, month, day = (int(part) for part in match.groups())
+    if calendar == "gregorian":
+        try:
+            date(year, month, day)
+            return year >= 1900
+        except ValueError:
+            return False
+    return 1300 <= year <= 1499 and 1 <= month <= 12 and 1 <= day <= (31 if month <= 6 else 30 if month <= 11 else 30)
+
+
+def _decimal_text(value: Any) -> str:
+    if isinstance(value, bool) or isinstance(value, float):
+        raise ValueError("money values must be decimal strings or integers")
+    number = Decimal(str(value).replace(",", "").strip())
+    if not number.is_finite():
+        raise ValueError("money value must be finite")
+    text_value = format(number, "f")
+    if "." in text_value:
+        text_value = text_value.rstrip("0").rstrip(".")
+    return text_value or "0"
 
 
 def required_field_coverage(result: dict[str, Any]) -> float:
@@ -164,10 +366,10 @@ def validate_result(
             }
         )
 
-    subtotal = _to_number(result.get("subtotal")) or 0.0
-    tax = _to_number(result.get("tax")) or 0.0
-    total = _to_number(result.get("total")) or 0.0
-    if round(subtotal + tax, 2) != round(total, 2):
+    subtotal = _to_decimal(result.get("subtotal"))
+    tax = _to_decimal(result.get("tax"))
+    total = _to_decimal(result.get("total"))
+    if subtotal is not None and tax is not None and total is not None and subtotal + tax != total:
         issues.append(
             {
                 "code": "TOTAL_MISMATCH",
@@ -355,50 +557,66 @@ def _map_invoice2data_to_invoice_v1(
     language: str,
     filename: str,
 ) -> dict[str, Any]:
-    subtotal = _to_number(raw.get("amount_untaxed") if raw.get("amount_untaxed") is not None else raw.get("subtotal"))
-    tax = _to_number(raw.get("amount_tax") if raw.get("amount_tax") is not None else raw.get("tax") if raw.get("tax") is not None else raw.get("vat"))
-    total = _to_number(raw.get("amount") if raw.get("amount") is not None else raw.get("total"))
-
-    # Do not backfill absent invoice facts from arithmetic, today's date, filename,
-    # language, or a generic vendor label. Missing source values stay null.
-    invoice_date = _normalize_date(raw.get("date")) or _extract_date_from_text(text)
+    subtotal = _to_decimal(raw.get("amount_untaxed") if raw.get("amount_untaxed") is not None else raw.get("subtotal"))
+    tax_value = raw.get("amount_tax")
+    if tax_value is None:
+        tax_value = raw.get("tax") if raw.get("tax") is not None else raw.get("vat")
+    tax = _to_decimal(tax_value)
+    total_value = raw.get("amount") if raw.get("amount") is not None else raw.get("total")
+    total = _to_decimal(total_value)
+    invoice_date, calendar = _extract_invoice_date(text)
+    invoice_date = _normalize_date(raw.get("date")) or invoice_date
+    if raw.get("date") is not None and invoice_date:
+        calendar = "gregorian" if int(invoice_date[:4]) >= 1900 else "jalali"
+    vendor = raw.get("issuer") or raw.get("seller") or raw.get("vendor")
     invoice_no = raw.get("invoice_number") or raw.get("invoice_no")
-    vendor_name = raw.get("issuer") or raw.get("seller") or raw.get("vendor")
     currency = raw.get("currency")
-
+    unit = raw.get("currency_unit")
+    if currency is None or unit is None:
+        detected_currency, detected_unit, _ = _detect_currency_info(text)
+        currency = currency or detected_currency
+        unit = unit or detected_unit
     return {
         "schema_version": "invoice_v1",
-        "vendor_name": str(vendor_name).strip() if vendor_name is not None and str(vendor_name).strip() else None,
-        "invoice_no": str(invoice_no).strip() if invoice_no is not None and str(invoice_no).strip() else None,
+        "vendor_name": _nonempty_or_none(str(vendor)) if vendor is not None else None,
+        "buyer_name": None,
+        "invoice_no": _nonempty_or_none(str(invoice_no)) if invoice_no is not None else None,
         "invoice_date": invoice_date,
-        "subtotal": round(float(subtotal), 2) if subtotal is not None else None,
-        "tax": round(float(tax), 2) if tax is not None else None,
-        "total": round(float(total), 2) if total is not None else None,
-        "currency": str(currency).strip().upper() if currency is not None and str(currency).strip() else None,
-        "evidence": [{"page": 1, "snippet": text[:240]}] if text.strip() else [],
+        "invoice_date_calendar": calendar,
+        "subtotal": _decimal_text(subtotal) if subtotal is not None else None,
+        "tax": _decimal_text(tax) if tax is not None else None,
+        "discount": _decimal_text(_to_decimal(raw.get("discount"))) if raw.get("discount") is not None else None,
+        "total": _decimal_text(total) if total is not None else None,
+        "currency": str(currency).upper() if currency is not None else None,
+        "currency_unit": str(unit).lower() if unit is not None else None,
+        "line_items": [],
     }
 
 
 def _heuristic_extract(*, text: str, filename: str, language: str) -> dict[str, Any]:
     vendor = _extract_vendor_from_text(text)
     invoice_no = _extract_invoice_no(text)
-    invoice_date = _extract_date_from_text(text)
-
+    invoice_date, date_calendar = _extract_invoice_date(text)
     subtotal = _extract_number_by_keywords(text, ("subtotal", "sub total", "جمع جزء"))
     tax = _extract_number_by_keywords(text, ("tax", "vat", "مالیات"))
     total = _extract_number_by_keywords(text, ("total", "amount due", "grand total", "جمع کل", "قابل پرداخت"))
-    currency = _extract_currency_from_text(text)
-
+    discount = _extract_number_by_keywords(text, ("discount", "تخفیف"))
+    currency, currency_unit, currency_candidates = _detect_currency_info(text)
     return {
         "schema_version": "invoice_v1",
         "vendor_name": vendor,
+        "buyer_name": None,
         "invoice_no": invoice_no,
         "invoice_date": invoice_date,
-        "subtotal": round(float(subtotal), 2) if subtotal is not None else None,
-        "tax": round(float(tax), 2) if tax is not None else None,
-        "total": round(float(total), 2) if total is not None else None,
+        "invoice_date_calendar": date_calendar,
+        "subtotal": _decimal_text(subtotal) if subtotal is not None else None,
+        "tax": _decimal_text(tax) if tax is not None else None,
+        "discount": _decimal_text(discount) if discount is not None else None,
+        "total": _decimal_text(total) if total is not None else None,
         "currency": currency,
-        "evidence": [{"page": 1, "snippet": text[:240]}] if text.strip() else [],
+        "currency_unit": currency_unit,
+        "currency_candidates": currency_candidates,
+        "line_items": [],
     }
 
 
@@ -432,24 +650,39 @@ def _extract_invoice_no(text: str) -> str | None:
 
 
 def _extract_date_from_text(text: str) -> str | None:
+    return _extract_invoice_date(text)[0]
+
+
+def _extract_invoice_date(text: str) -> tuple[str | None, str | None]:
     if not text:
-        return None
+        return None, None
     normalized = _normalize_digits(text)
-    candidates = re.findall(r"(\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}|\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})", normalized)
+    candidates = re.findall(r"(?<!\d)(\d{4}[/-]\d{1,2}[/-]\d{1,2})(?!\d)", normalized)
+    found: list[tuple[str, str]] = []
     for candidate in candidates:
-        normalized_date = _normalize_date(candidate)
-        if normalized_date:
-            return normalized_date
-    return None
+        year, month, day = (int(value) for value in re.split(r"[/-]", candidate))
+        calendar = "gregorian" if year >= 1900 else "jalali" if 1300 <= year <= 1499 else None
+        if calendar and _validate_invoice_date(candidate, calendar):
+            found.append((f"{year:04d}-{month:02d}-{day:02d}", calendar))
+    return found[0] if found and all(item == found[0] for item in found) else (None, None)
 
 
-def _extract_number_by_keywords(text: str, keywords: tuple[str, ...]) -> float | None:
+def _normalize_date(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = _normalize_digits(str(value)).strip()
+    if not re.fullmatch(r"\d{4}[-/]\d{1,2}[-/]\d{1,2}", text):
+        return None
+    return _extract_invoice_date(text)[0]
+
+
+def _extract_number_by_keywords(text: str, keywords: tuple[str, ...]) -> Decimal | None:
     if not text:
         return None
     normalized = _normalize_digits(text)
     lines = [line.strip() for line in normalized.splitlines() if line.strip()]
     number_pattern = re.compile(r"([-+]?\d[\d,]*(?:\.\d+)?)")
-
+    values: list[Decimal] = []
     for line in lines:
         low = line.lower()
         if "total" in keywords and ("subtotal" in low or "sub total" in low):
@@ -457,13 +690,14 @@ def _extract_number_by_keywords(text: str, keywords: tuple[str, ...]) -> float |
         if not any(k in low for k in keywords):
             continue
         matches = number_pattern.findall(line)
-        if not matches:
-            continue
-        parsed = _to_number(matches[-1])
-        if parsed is not None:
-            return parsed
-    return None
+        if matches:
+            parsed = _to_decimal(matches[-1])
+            if parsed is not None:
+                values.append(parsed)
+    return values[0] if values and all(value == values[0] for value in values) else None
 
+
+def _has_table_hints(
 
 def _has_table_hints(text: str, filename: str) -> bool:
     low_text = text.lower() if text else ""
@@ -474,44 +708,47 @@ def _has_table_hints(text: str, filename: str) -> bool:
     return any(k in low_text for k in hints)
 
 
-def _build_field_evidence(result: dict[str, Any], text: str) -> dict[str, list[dict[str, Any]]]:
-    # A generic page excerpt is not field evidence. Attach a field only when its
-    # extracted value is directly present in a source line.
-    out: dict[str, list[dict[str, Any]]] = {}
-    for key in ("invoice_no", "invoice_date", "vendor_name", "currency", "total", "subtotal", "tax"):
-        value = result.get(key)
-        quote = _find_value_quote(text, value)
-        out[key] = [{"page": 1, "snippet": quote}] if quote else []
-    return out
+def _build_field_evidence(result: dict[str, Any], source_pages: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    keys = ("invoice_no", "invoice_date", "invoice_date_calendar", "vendor_name", "buyer_name",
+            "currency", "currency_unit", "total", "subtotal", "tax", "discount")
+    return {key: _find_value_evidence(result.get(key), source_pages) if result.get(key) is not None else [] for key in keys}
 
 
-def _find_value_quote(text: str, value: Any) -> str | None:
-    if value is None or not text.strip():
-        return None
-    value_text = str(value).strip()
-    if not value_text:
-        return None
-    for line in text.splitlines():
-        candidate = line.strip()
-        if value_text.casefold() in candidate.casefold():
-            return candidate[:300]
-        # Parsed numeric values may have had separators normalized. Verify a
-        # numeric token on the line instead of treating the whole page as proof.
-        if isinstance(value, (int, float)):
-            parsed_values = [_to_number(token) for token in re.findall(r"[-+]?\d[\d,]*(?:\.\d+)?", _normalize_digits(candidate))]
-            if any(parsed is not None and abs(parsed - float(value)) < 0.000001 for parsed in parsed_values):
-                return candidate[:300]
-    return None
+def _find_value_evidence(value: Any, source_pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    expected = str(value).strip()
+    if not expected:
+        return []
+    for page in source_pages:
+        source = str(page.get("text") or "")
+        page_number = int(page.get("page", 1))
+        for line in source.splitlines():
+            quote = line.strip()
+            if quote and _value_appears_in_quote(expected, quote):
+                start = source.find(quote)
+                if start >= 0:
+                    return [{"page": page_number, "snippet": quote, "region": {
+                        "kind": "text_span", "start": start, "end": start + len(quote),
+                    }}]
+    return []
 
 
-def _extract_currency_from_text(text: str) -> str | None:
-    if not text:
-        return None
-    normalized = _normalize_digits(text).upper()
-    # Currency is explicit only when the source states a code. Toman and rial
-    # are intentionally not inferred from language or silently conflated here.
-    match = re.search(r"(?<![A-Z])(?:USD|EUR|GBP|CAD|AUD|IRR|IRT)(?![A-Z])", normalized)
-    return match.group(0) if match else None
+def _value_appears_in_quote(value: Any, quote: str) -> bool:
+    expected = str(value).strip()
+    if expected.casefold() in quote.casefold():
+        return True
+    try:
+        expected_decimal = Decimal(expected.replace(",", ""))
+    except InvalidOperation:
+        return False
+    for token in re.findall(r"[-+]?\d[\d,]*(?:\.\d+)?", _normalize_digits(quote)):
+        try:
+            if Decimal(token.replace(",", "")) == expected_decimal:
+                return True
+        except InvalidOperation:
+            continue
+    return False
+
+
 
 
 def _short_digest(data: bytes, *, length: int = 12) -> str:
@@ -520,53 +757,66 @@ def _short_digest(data: bytes, *, length: int = 12) -> str:
     return hashlib.sha256(data).hexdigest()[:length]
 
 
+def _to_decimal(value: Any) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    text = _normalize_digits(str(value)).strip()
+    if not text:
+        return None
+    text = re.sub(r"[^0-9,\.\-+]", "", text)
+    if "," in text and "." in text:
+        if text.rfind(",") > text.rfind(".") and len(text.rsplit(",", 1)[1]) in {1, 2}:
+            text = text.replace(".", "").replace(",", ".")
+        else:
+            text = text.replace(",", "")
+    elif "," in text:
+        tail = text.rsplit(",", 1)[1]
+        text = text.replace(",", ".") if len(tail) in {1, 2} else text.replace(",", "")
+    try:
+        number = Decimal(text)
+        return number if number.is_finite() else None
+    except InvalidOperation:
+        return None
+
+
 def _to_number(value: Any) -> float | None:
-    if value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
+    number = _to_decimal(value)
+    return float(number) if number is not None else None
 
-    text = _normalize_digits(str(value)).strip()
+
+def _decimal_text(value: Any) -> str:
+    if isinstance(value, bool) or isinstance(value, float):
+        raise ValueError("money values must be decimal strings or integers")
+    number = value if isinstance(value, Decimal) else _to_decimal(value)
+    if number is None or not number.is_finite():
+        raise ValueError("money value is not a finite decimal")
+    text_value = format(number, "f")
+    if "." in text_value:
+        text_value = text_value.rstrip("0").rstrip(".")
+    return text_value or "0"
+
+
+def _detect_currency_info(text: str) -> tuple[str | None, str | None, list[str]]:
     if not text:
-        return None
-    text = re.sub(r"[^0-9,\.\-]", "", text)
-    if text.count(",") > 0 and text.count(".") == 0:
-        text = text.replace(",", "")
-    elif text.count(",") > 0 and text.count(".") > 0:
-        text = text.replace(",", "")
-    try:
-        return float(text)
-    except ValueError:
-        return None
+        return None, None, []
+    normalized = _normalize_digits(text).upper()
+    candidates: set[tuple[str, str]] = set()
+    for code in re.findall(r"(?<![A-Z])(?:USD|EUR|GBP|IRR)(?![A-Z])", normalized):
+        candidates.add((code, code))
+    lowered = text.casefold()
+    if re.search(r"ریال|\brials?\b", lowered):
+        candidates.add(("IRR", "rial"))
+    if re.search(r"تومان|\btomans?\b", lowered):
+        candidates.add(("IRR", "toman"))
+    values = sorted({f"{currency}:{unit}" for currency, unit in candidates})
+    if len(candidates) != 1:
+        return None, None, values
+    currency, unit = next(iter(candidates))
+    if unit == currency and currency == "IRR":
+        unit = "rial"
+    return currency, unit, values
 
 
-def _normalize_date(value: Any) -> str | None:
-    if value is None:
-        return None
-    text = _normalize_digits(str(value)).strip()
-    if not text:
-        return None
-    text = text.replace("/", "-")
-
-    parts = text.split("-")
-    if len(parts) != 3:
-        return None
-    try:
-        p0 = int(parts[0])
-        p1 = int(parts[1])
-        p2 = int(parts[2])
-    except ValueError:
-        return None
-
-    if p0 > 1900:
-        y, m, d = p0, p1, p2
-    else:
-        d, m, y = p0, p1, p2
-        if y < 100:
-            y = 2000 + y
-    if m < 1 or m > 12 or d < 1 or d > 31:
-        return None
-    return f"{y:04d}-{m:02d}-{d:02d}"
 
 
 def _normalize_digits(text: str) -> str:
