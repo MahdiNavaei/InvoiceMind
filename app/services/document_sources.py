@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import csv
+import io
 from pathlib import Path
 import struct
+import subprocess
 from typing import Any
 
 
@@ -103,60 +106,67 @@ def _read_image(
     timeout_seconds: int,
     max_image_pixels: int,
 ) -> dict[str, Any]:
-    try:
-        import pytesseract
-    except ImportError as exc:
-        return _unavailable("image_ocr_dependency_missing", dependency=exc.name)
-
     dimensions = _image_dimensions(path)
     if dimensions is None:
         return _unavailable("image_dimensions_unsupported", languages=languages)
     width, height = dimensions
     if width <= 0 or height <= 0 or width * height > max_image_pixels:
         return _unavailable("image_pixel_limit_exceeded", width=width, height=height)
+    command = [
+        "tesseract",
+        str(path),
+        "stdout",
+        "-l",
+        languages,
+        "--psm",
+        "6",
+        "-c",
+        f"max_image_dimension={max(width, height)}",
+        "tsv",
+    ]
     try:
-        data = pytesseract.image_to_data(
-            str(path),
-            lang=languages,
-            output_type=pytesseract.Output.DICT,
+        completed = subprocess.run(
+            command,
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
             timeout=timeout_seconds,
-            config=f"--max_image_dimension {max(width, height)}",
         )
-    except Exception as exc:  # noqa: BLE001
-        return _unavailable(
-            "tesseract_timeout" if "timeout" in exc.__class__.__name__.lower() else "image_ocr_failed",
-            error=exc.__class__.__name__,
-            languages=languages,
-        )
+    except FileNotFoundError:
+        return _unavailable("tesseract_not_installed", languages=languages)
+    except subprocess.TimeoutExpired:
+        return _unavailable("tesseract_timeout", languages=languages, timeout_seconds=timeout_seconds)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        return _unavailable("image_ocr_failed", error=exc.__class__.__name__, languages=languages)
 
     grouped: dict[tuple[int, int, int], list[dict[str, Any]]] = defaultdict(list)
     confidences: list[float] = []
-    text_values = data.get("text", [])
-    for i, raw_text in enumerate(text_values):
-        word = str(raw_text or "").strip()
-        if not word:
-            continue
-        try:
-            confidence = float(data.get("conf", [])[i])
-            left = int(data.get("left", [])[i])
-            top = int(data.get("top", [])[i])
-            word_width = int(data.get("width", [])[i])
-            word_height = int(data.get("height", [])[i])
-            block = int(data.get("block_num", [])[i])
-            paragraph = int(data.get("par_num", [])[i])
-            line_number = int(data.get("line_num", [])[i])
-        except (IndexError, TypeError, ValueError):
-            continue
-        if confidence < 0 or word_width <= 0 or word_height <= 0:
-            continue
-        confidences.append(max(0.0, min(1.0, confidence / 100.0)))
-        grouped[(block, paragraph, line_number)].append(
-            {
-                "text": word,
-                "confidence": round(max(0.0, min(1.0, confidence / 100.0)), 4),
-                "bbox": {"x": left, "y": top, "width": word_width, "height": word_height},
-            }
-        )
+    try:
+        rows = csv.DictReader(io.StringIO(completed.stdout), delimiter="\t")
+        for row in rows:
+            word = str(row.get("text") or "").strip()
+            if not word or row.get("level") != "5":
+                continue
+            confidence = float(row.get("conf", "-1"))
+            left, top = int(row["left"]), int(row["top"])
+            word_width, word_height = int(row["width"]), int(row["height"])
+            block = int(row["block_num"])
+            paragraph = int(row["par_num"])
+            line_number = int(row["line_num"])
+            if confidence < 0 or word_width <= 0 or word_height <= 0:
+                continue
+            normalized_confidence = max(0.0, min(1.0, confidence / 100.0))
+            confidences.append(normalized_confidence)
+            grouped[(block, paragraph, line_number)].append(
+                {
+                    "text": word,
+                    "confidence": round(normalized_confidence, 4),
+                    "bbox": {"x": left, "y": top, "width": word_width, "height": word_height},
+                }
+            )
+    except (KeyError, TypeError, ValueError, csv.Error):
+        return _unavailable("image_ocr_output_invalid", languages=languages)
 
     lines: list[str] = []
     words: list[dict[str, Any]] = []
