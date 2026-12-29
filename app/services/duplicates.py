@@ -37,7 +37,7 @@ def _amount_key(value: Any) -> str | None:
     ).strip()
     if not raw or len(raw) > 128:
         return None
-    if not re.fullmatch(r"[+-]?(?:(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?", raw):
+    if not re.fullmatch(r"[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", raw):
         return None
     try:
         amount = Decimal(raw.replace(",", ""))
@@ -81,7 +81,7 @@ def _date_key(result: dict[str, Any]) -> str | None:
         return None
     digit_translation = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
     raw = unicodedata.normalize("NFKC", value).translate(digit_translation).strip()
-    match = re.fullmatch(r"(\\d{4})([-/])(\\d{1,2})\\2(\\d{1,2})", raw)
+    match = re.fullmatch(r"(\d{4})([-/])(\d{1,2})\2(\d{1,2})", raw)
     if not match:
         return None
     year, _, month, day = match.groups()
