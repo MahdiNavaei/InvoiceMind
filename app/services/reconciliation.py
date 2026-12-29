@@ -95,9 +95,9 @@ def _field_evidenced(invoice: dict, field: str, value: Any) -> bool:
         body = "".join(str(unicodedata.digit(ch)) if ch.isdecimal() else ch for ch in body).replace("٬", ",").replace("٫", ".")
         if " ".join(label.casefold().split()) not in labels:
             return False
-        tokens = [_decimal(token) for token in _NUM.findall(body)]
-        tokens = [token for token in tokens if token is not None]
-        if len(tokens) != 1 or tokens[0] != expected:
+        raw_tokens = _NUM.findall(body)
+        tokens = [_decimal(token) for token in raw_tokens]
+        if len(tokens) != 1 or tokens[0] is None or tokens[0] < 0 or tokens[0] != expected:
             return False
         found.append(tokens[0])
     return bool(found)

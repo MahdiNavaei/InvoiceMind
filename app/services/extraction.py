@@ -806,7 +806,7 @@ def _find_monetary_evidence(field: str, value: Any, source_pages: list[dict[str,
     expected = _to_decimal(value)
     labels = _AMOUNT_LABELS[field]
     matches = []
-    pattern = re.compile(r"(?<![\w])(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?(?![\w])")
+    pattern = re.compile(r"(?<![\w.,+-])[-+]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?(?![\w.,])")
     for page in source_pages:
         source = str(page.get("text") or "")
         for raw in source.splitlines():
@@ -819,13 +819,16 @@ def _find_monetary_evidence(field: str, value: Any, source_pages: list[dict[str,
             body = _normalize_digits(body)
             tokens = pattern.findall(body)
             parsed = [_to_decimal(token) for token in tokens]
-            if expected is None or len(parsed) != 1 or parsed[0] is None or parsed[0] != expected:
+            if expected is None or len(parsed) != 1 or parsed[0] is None or parsed[0] < 0 or parsed[0] != expected:
                 return []
             start = source.find(quote)
             if start < 0:
                 return []
-            matches.append({"page": int(page.get("page", 1)), "snippet": quote,
-                            "region": {"kind": "text_span", "start": start, "end": start + len(quote)}})
+            region = {"kind": "text_span", "start": start, "end": start + len(quote)}
+            bbox = _bbox_for_span(page, start, start + len(quote))
+            if bbox:
+                region["bbox"] = bbox
+            matches.append({"page": int(page.get("page", 1)), "snippet": quote, "region": region})
     return matches
 
 

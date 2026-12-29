@@ -167,3 +167,13 @@ def test_line_subtotal_contradiction_blocks_match_and_consistent_evidenced_total
     assert reconcile_invoice(data, po, gr)["status"] == "FULL_MATCH"
     data["field_evidence"].pop("discount")
     assert reconcile_invoice(data, po, gr)["status"] == "INSUFFICIENT_EVIDENCE"
+
+
+def test_reconciliation_document_evidence_rejects_malformed_or_extra_amount_tokens():
+    po, gr = records()
+    data = invoice()
+    data["field_evidence"]["discount"] = [{"snippet": "Discount: 0.00 or 1.00 USD"}]
+    assert reconcile_invoice(data, po, gr)["status"] == "INSUFFICIENT_EVIDENCE"
+    data = invoice()
+    data["field_evidence"]["discount"] = [{"snippet": "Discount: 0,00 USD"}]
+    assert reconcile_invoice(data, po, gr)["status"] == "INSUFFICIENT_EVIDENCE"

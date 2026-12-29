@@ -196,3 +196,13 @@ def test_e2e_invoice_monetary_quotes_are_bound_to_their_labels_and_match_po():
     assert reconcile_invoice(result, po, gr)["status"] == "FULL_MATCH"
     result["field_evidence"]["discount"] = [{"snippet":"Invoice No: EX-E2E-100"}]
     assert reconcile_invoice(result, po, gr)["status"] == "INSUFFICIENT_EVIDENCE"
+
+
+def test_monetary_evidence_requires_one_well_formed_nonnegative_grouped_value():
+    from app.services.extraction import _find_monetary_evidence
+
+    page = [{"page": 1, "text": "Subtotal: 1,000.00 USD"}]
+    assert _find_monetary_evidence("subtotal", "1000", page)[0]["snippet"] == "Subtotal: 1,000.00 USD"
+    assert _find_monetary_evidence("subtotal", "1000", [{"page": 1, "text": "Subtotal: 1,00.00 USD"}]) == []
+    assert _find_monetary_evidence("discount", "-1", [{"page": 1, "text": "Discount: -1.00 USD"}]) == []
+    assert _find_monetary_evidence("tax", "1", [{"page": 1, "text": "Tax: 1.00 or 2.00 USD"}]) == []
