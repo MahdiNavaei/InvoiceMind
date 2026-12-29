@@ -26,6 +26,11 @@ from app.security import (
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
 
+@router.get("/me", response_model=UserOut)
+def current_session(user: dict = Depends(get_current_user)):
+    return UserOut(username=user["username"], tenant_id=user["tenant_id"], roles=user["roles"])
+
+
 @router.post("/token", response_model=TokenResponse)
 def issue_token(
     payload: TokenRequest,
