@@ -154,3 +154,12 @@ A concurrent correction race is now added: two same-revision requests use an exa
 
 
 CI #132 ran the new concurrency assertion but both requests were rejected with 403 by the frontend CSRF guard: Playwright's standalone API request did not carry browser same-origin metadata. The race test now issues both concurrent requests from the logged-in page's same-origin `fetch`, preserving CSRF protection while exercising revision concurrency. Browser and concurrency verification are pending.
+
+
+### Concurrent review and browser screenshots — CI #134
+
+At code head `ac217d9da241f6e383dcfdc80218ffe7c6f293a2`, CI #134 passed all four jobs: backend tests and Python dependency audit, frontend typecheck/unit tests and Node dependency audit, performance smoke, and the production Chromium browser journey. The same-origin concurrent correction test produced exactly one success and one 409 conflict. All browser steps passed, including mobile overflow, cross-tenant reviewer proxy denial, approval/export/invalidation, and EN/FA screenshots.
+
+The CI artifact `invoicemind-browser-e2e-screenshots` is available through 2027-01-12, 1,812,452 bytes, SHA-256 `75e21cbdc6506b653c1e5661b06f2cbd1500c20769bce2e5c1bbb6fe3682b693`. It contains synthetic-only screenshots generated for English desktop/tablet/mobile and Persian mobile views. This validates responsive widths, not a contrast audit or human visual review.
+
+Remaining in this package: independent visual/contrast review, production deployment/readiness gates, live Persian OCR/model provider acceptance, and any native browser proof beyond the keyboard-login focus step. The PR remains draft for Yara's review.
