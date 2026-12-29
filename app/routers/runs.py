@@ -568,7 +568,7 @@ def review_run(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Run has no reviewable result")
 
     action = payload.action.strip().upper()
-    if action not in {"CORRECT", "APPROVE", "REJECT"}:
+    if action not in {"CORRECT", "APPROVE", "REJECT", "DUPLICATE_DISMISS", "DUPLICATE_CONFIRM"}:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unsupported review action")
     roles = set(user["roles"])
     if action == "CORRECT" and not roles.intersection({"Admin", "Reviewer"}):
@@ -577,6 +577,8 @@ def review_run(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Approver role required")
     if action == "REJECT" and not roles.intersection({"Admin", "Reviewer", "Approver"}):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Reviewer or approver role required")
+    if action in {"DUPLICATE_DISMISS", "DUPLICATE_CONFIRM"} and not roles.intersection({"Admin", "Reviewer"}):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Reviewer role required")
     if action == "CORRECT" and not payload.corrections:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Corrections are required")
     if action != "CORRECT" and payload.corrections:
@@ -592,12 +594,34 @@ def review_run(
     if action == "CORRECT":
         result = _apply_review_corrections(result, payload.corrections, _source_pages_for_run(run_id))
         stored_action = "CORRECTED"
+    elif action in {"DUPLICATE_DISMISS", "DUPLICATE_CONFIRM"}:
+        signal = _duplicate_signal(db, run)
+        if not _duplicate_review_required(signal):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"error": "duplicate_review_not_needed", "status": signal["status"]},
+            )
+        disposition = "DISMISSED" if action == "DUPLICATE_DISMISS" else "CONFIRMED"
+        result["_duplicate_review"] = {
+            "action": disposition,
+            "analysis_fingerprint": signal["analysis_fingerprint"],
+            "candidate_run_ids": [candidate["run_id"] for candidate in signal["candidates"]],
+            "reason": payload.reason.strip(),
+            "actor": user["username"],
+        }
+        stored_action = "DUPLICATE_DISMISSED" if disposition == "DISMISSED" else "DUPLICATE_CONFIRMED"
     elif action == "APPROVE":
         blockers = _approval_blockers(result)
         if blockers:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={"error": "invoice_not_approvable", "fields": blockers},
+            )
+        signal = _duplicate_signal(db, run)
+        if _duplicate_review_required(signal) and not _duplicate_disposition_matches(result, signal):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"error": "duplicate_review_required", "duplicate_status": signal["status"]},
             )
         stored_action = "APPROVED"
     else:
@@ -622,6 +646,10 @@ def review_run(
             run.result_json = json.dumps(result, ensure_ascii=False)
             run.review_decision = "APPROVED"
             run.status = "WARN" if run.validation_issues_json and json.loads(run.validation_issues_json) else "SUCCESS"
+        elif stored_action in {"DUPLICATE_DISMISSED", "DUPLICATE_CONFIRMED"}:
+            run.result_json = json.dumps(result, ensure_ascii=False)
+            run.review_decision = "DUPLICATE_REVIEWED" if stored_action == "DUPLICATE_DISMISSED" else "DUPLICATE_CONFIRMED"
+            run.status = "NEEDS_REVIEW"
         else:
             run.result_json = json.dumps(result, ensure_ascii=False)
             run.review_decision = "REJECTED"
@@ -672,6 +700,13 @@ def export_run_output(
             status_code=status.HTTP_409_CONFLICT,
             detail="Latest review revision must be explicitly approved before export",
         )
+    result_payload = json.loads(latest.result_json)
+    duplicate_signal = _duplicate_signal(db, run)
+    if _duplicate_review_required(duplicate_signal) and not _duplicate_disposition_matches(result_payload, duplicate_signal):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"error": "duplicate_review_required", "duplicate_status": duplicate_signal["status"]},
+        )
 
     append_audit_event(
         "run_exported",
@@ -683,5 +718,5 @@ def export_run_output(
             "status": run.status,
         },
     )
-    result_payload = json.loads(latest.result_json)
+    result_payload.pop("_duplicate_review", None)
     return RunExportResponse(run_id=run.id, status=run.status, review_decision=latest.action, result=result_payload)
