@@ -33,18 +33,18 @@ Base: `80cbc1efe788ea80c1befde930de28e897839b4c`
 ### Changes committed
 
 - Added bounded multi-page text PDF extraction with per-page text and page dimensions through pypdf. Encrypted, oversized, empty, image-only, malformed, or textless-page PDFs fail explicitly; PDF rasterization is not implemented.
-- Added configured Tesseract OCR for images with a timeout and pixel limit. Word-level OCR confidence and bounding boxes are recorded; runtime availability of the Tesseract executable and the configured `eng` / `fas` trained data has not been verified here.
+- Added configured Tesseract OCR for PNG, JPEG, and BMP with a timeout and pixel limit. Word-level OCR confidence and bounding boxes are recorded. Image dimensions are read from bounded standard-library header parsing; no Pillow dependency is installed. Runtime availability of the Tesseract executable and configured `eng` / `fas` trained data has not been verified here.
 - Added deterministic extraction for explicitly labeled source fields, Persian/Arabic digit normalization, Jalali/Gregorian calendar labeling, Decimal string monetary values, and separate currency code and unit. Mixed or unclear currency remains null.
 - Added opt-in local Ollama and loopback OpenAI-compatible text providers with bounded requests, strict JSON schema, no redirects, source quote and character-span validation, and explicit provider/model metadata. Default remains deterministic; no live model request was run. Image VLM inference is not implemented.
 - Connected the orchestrator to preserve source pages and fail the extraction stage when configured inference is unavailable or invalid. Review evidence now requires a page and text-span region, and currency unit is required by the default policy.
-- Added mocked synthetic source tests for multipage PDF page provenance and image OCR metadata; added regression cases for missing OCR/amount, unsupported format, Jalali/toman, and mixed currency. These are fixture/mocked tests, not real OCR or provider acceptance tests.
+- Added a generated, real synthetic two-page PDF text-layer fixture and a synthetic PNG whose Tesseract TSV result is mocked. Regression cases cover page provenance, image bounding boxes, missing OCR/amount, unsupported format, Jalali/toman, mixed currency, and local-provider request/schema boundaries. OCR and live provider behavior remain unverified.
 
 ### Verification and limitations
 
-- No local test execution was available in this connector-only work session. The preceding extraction commit contained a duplicate function declaration; it was fixed before this checkpoint. CI for the current branch head must confirm importability and test results.
-- The PDF regression mocks the pypdf reader boundary and checks page provenance; it does not exercise a real generated PDF file. The OCR regression mocks Tesseract output and does not establish installed engine or language data.
-- Live Ollama/OpenAI-compatible inference, real Persian/English OCR, image-only PDF OCR, XLSX ingestion, calibrated extraction confidence, and a real-document benchmark remain unverified or unsupported. No accuracy or release-readiness claim is made.
-- The GitHub contents API was used because the available connector did not expose a base tree SHA for batched Git object assembly. This resulted in sequential fast-forward file commits rather than one bundled commit.
+- GitHub Actions CI run **#51** on code head `585584556d6e8b000dd3108037e41267ef8e28b6`: overall success. Backend: **58 passed, 1 warning** (existing Starlette TestClient deprecation); Python dependency audit: **no known vulnerabilities found**; frontend install/audit/typecheck/tests passed; performance smoke passed. This used GitHub hosted runners, not a local run.
+- The PDF regression exercises a generated PDF file and page extraction. The OCR regression mocks Tesseract output and does not establish installed engine or language data.
+- Live Ollama/OpenAI-compatible inference, real Persian/English OCR, image-only PDF OCR, TIFF/WebP OCR, XLSX ingestion, calibrated extraction confidence, and a real-document benchmark remain unverified or unsupported. The configured providers accept extracted text, not image VLM inputs. No accuracy or release-readiness claim is made.
+- An initial CI run exposed a missing currency-unit test fixture; the fixture was corrected. An audit then identified Pillow as a transitive dependency of pytesseract and reported CVE-2026-137940. The fix release was not available in the runner index, so the Python OCR wrapper and Pillow dependency were removed; direct Tesseract TSV parsing passed the final audit. The GitHub contents API did not expose a base tree SHA for batched Git object assembly, resulting in sequential fast-forward file commits.
 
 ### Next gates
 
