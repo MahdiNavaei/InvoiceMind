@@ -85,3 +85,11 @@ def test_comparison_limit_is_never_presented_as_a_clean_no_match():
     target = record("run-a", "doc-a", invoice())
     signal = build_duplicate_signal(target, [target], comparison_limited=True)
     assert signal["status"] == "COMPARISON_LIMITED"
+
+
+def test_persian_digits_and_separators_normalize_without_currency_conversion():
+    target = record("run-a", "doc-a", invoice(invoice_no="فاکتور-۱۲۳", date="۱۴۰۴/۱۲/۲۳"))
+    previous = record("run-b", "doc-b", invoice(invoice_no="فاکتور123", date="1404-12-23"))
+    signal = build_duplicate_signal(target, [target, previous])
+    assert signal["status"] == "POTENTIAL_MATCH"
+    assert signal["candidates"][0]["comparisons"]["invoice_date"]["status"] == "match"
