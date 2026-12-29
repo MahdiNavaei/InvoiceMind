@@ -53,7 +53,8 @@ def test_export_api_rejects_review_required_run(monkeypatch):
         review_decision="NEEDS_REVIEW",
         result_json='{"total": 108}',
     )
-    monkeypatch.setattr(runs, "get_run", lambda *_args, **_kwargs: run)\n    monkeypatch.setattr(runs, "_latest_review_revision", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(runs, "get_run", lambda *_args, **_kwargs: run)
+    monkeypatch.setattr(runs, "_latest_review_revision", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
         runs,
         "append_audit_event",
