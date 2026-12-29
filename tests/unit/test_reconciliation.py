@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from app.services.reconciliation import reconcile_invoice, reconciliation_blockers
+from app.services.reconciliation import mark_reconciliation_stale, reconcile_invoice, reconciliation_blockers
 
 
 def ev(value, field):
@@ -70,3 +70,14 @@ def test_currency_unit_and_receipt_reference_are_explicit():
     data=invoice()
     data["currency_unit"]="toman"
     assert reconcile_invoice(data,po,gr)["status"] == "MISMATCH"
+
+
+def test_changed_invoice_snapshot_invalidates_a_previously_full_reconciliation():
+    po, gr = records()
+    data = invoice()
+    rec = reconcile_invoice(data, po, gr)
+    data["_reconciliation"] = rec
+    assert reconciliation_blockers(data) == []
+    changed = mark_reconciliation_stale(data)
+    assert changed["_reconciliation"]["current"] is False
+    assert "purchase_order_reconciliation_stale_or_missing" in reconciliation_blockers(changed)
