@@ -307,6 +307,12 @@ def _stage_preprocess(run_id: str, doc) -> dict[str, Any]:
 
 def _stage_ocr(run_id: str, doc, context: dict[str, Any]) -> dict[str, Any]:
     ocr = run_ocr(doc.storage_path, doc.filename)
+    if ocr.provider == "unavailable" or not ocr.text.strip():
+        raise StageExecutionError(
+            "OCR_UNAVAILABLE",
+            retryable=False,
+            detail="No OCR provider produced source text",
+        )
     context["ocr"] = ocr
     try:
         save_run_artifact(run_id, "ocr_text.txt", ocr.text.encode("utf-8"))
@@ -412,6 +418,8 @@ def _stage_export(run_id: str, context: dict[str, Any]) -> dict[str, Any]:
     quality_status = context.get("quality_status", "SUCCESS")
     reason_codes = context.get("quality_reasons") or []
     review_decision = context.get("review_decision", "AUTO_APPROVED")
+    if quality_status == "NEEDS_REVIEW" or review_decision not in {"AUTO_APPROVED", "APPROVED"}:
+        return {"export_artifact": None, "skipped": "REVIEW_REQUIRED"}
     export_summary = {
         "run_id": run_id,
         "quality_status": quality_status,
