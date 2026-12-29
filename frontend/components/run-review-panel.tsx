@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { DuplicateSignal } from "@/lib/api";
+import type { DuplicateSignal } from "@/lib/api";
 import { Lang } from "@/lib/i18n";
 
 type Page = { page: number; text: string };
