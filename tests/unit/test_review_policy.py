@@ -16,6 +16,8 @@ def _good_result() -> dict:
             "vendor_name": [{"page": 1, "snippet": "Sample Vendor"}],
             "currency": [{"page": 1, "snippet": "USD"}],
             "total": [{"page": 1, "snippet": "108.0"}],
+            "subtotal": [{"page": 1, "snippet": "Subtotal: 100.0"}],
+            "tax": [{"page": 1, "snippet": "Tax: 8.0"}],
         },
     }
 
