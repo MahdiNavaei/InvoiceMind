@@ -22,7 +22,7 @@ export function LoginForm({ lang }: { lang: Lang }) {
       });
       const payload = await response.json() as { error?: string };
       if (!response.ok) { setError(payload.error || (fa ? "ورود انجام نشد." : "Sign in failed.")); return; }
-      router.replace(`/${lang}/dashboard");
+      router.replace("/" + lang + "/dashboard");
       router.refresh();
     } catch {
       setError(fa ? "ارتباط با سرویس برقرار نشد." : "Could not reach the sign-in service.");

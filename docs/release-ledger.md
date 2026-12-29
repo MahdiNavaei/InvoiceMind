@@ -37,3 +37,14 @@ The successful run confirms automated tests and synthetic CI flows only. It does
 ### Next work package
 
 Add persistent reviewer workflow end-to-end tests (evidence correction, stale revision conflict, approval, subsequent correction invalidating export, rejection, and tenant audit isolation). Then inspect deployment bootstrap and upload-format boundaries. Keep the PR draft.
+
+
+## Checkpoint — reviewer evidence and authenticated UI
+
+- Starting head: \`ca120c41a79bd98841792998a8a3beee3b57c3bb\`
+- Fixed regex escaping in field-aware correction validation so supported labeled values can pass while spoofed substrings and wrong-field evidence remain rejected.
+- Rebuilt the synthetic text-PDF fixture with actual newline bytes and valid xref/trailer layout; the prior fixture encoded literal backslash-n sequences and caused PDF parsing failure.
+- Fixed the login page navigation syntax error with a plain path concatenation.
+- Regression coverage includes false evidence for money/vendor/currency, critical approval evidence and amount arithmetic, and synthetic PDF correction → stale revision rejection → approval → export → later correction invalidating export → rejection.
+- Verification is pending GitHub Actions for the resulting commit. Prior CI at \`ca120c4\` failed (4 backend tests and frontend TypeScript syntax); no pass is claimed here.
+- Further gates remain: tenant-scoped audit proof, concurrent correction/approval race, frontend browser journey/screenshots and mobile/RTL visual review. Persian OCR and live inference remain unverified.

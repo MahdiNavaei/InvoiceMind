@@ -244,7 +244,7 @@ def _normalise_digits(value: str) -> str:
 
 def _labelled_value(quote: str, labels: str) -> str | None:
     for line in quote.splitlines():
-        match = re.match(rf"^\\s*(?:{labels})\\s*[:：#-]\\s*(.*?)\\s*$", line, re.IGNORECASE)
+        match = re.match(rf"^\s*(?:{labels})\s*[:：#-]\s*(.*?)\s*$", line, re.IGNORECASE)
         if match:
             return match.group(1).strip()
     return None
@@ -253,7 +253,7 @@ def _labelled_value(quote: str, labels: str) -> str | None:
 def _decimal_tokens(value: str) -> list[Decimal]:
     normalized = _normalise_digits(value)
     tokens: list[Decimal] = []
-    for token in re.findall(r"(?<![\\w.])[-+]?\\d[\\d,]*(?:\\.\\d+)?(?![\\w.])", normalized):
+    for token in re.findall(r"(?<![\w.])[-+]?\d[\d,]*(?:\.\d+)?(?![\w.])", normalized):
         try:
             parsed = Decimal(token.replace(",", ""))
         except InvalidOperation:
@@ -271,9 +271,9 @@ def _correction_supported(field_name: str, value: str, quote: str) -> bool:
 
     text_labels = {
         "vendor_name": r"vendor|supplier|seller|فروشنده|صادرکننده|صادر کننده",
-        "buyer_name": r"buyer|customer|bill\\s+to|خریدار|مشتری",
-        "invoice_no": r"invoice\\s*(?:number|no\\.?|#)|invoice\\s*شماره|شماره\\s*(?:فاکتور|صورتحساب)",
-        "invoice_date": r"invoice\\s*date|date|تاریخ\\s*(?:فاکتور|صورتحساب)?",
+        "buyer_name": r"buyer|customer|bill\s+to|خریدار|مشتری",
+        "invoice_no": r"invoice\s*(?:number|no\.?|#)|invoice\s*شماره|شماره\s*(?:فاکتور|صورتحساب)",
+        "invoice_date": r"invoice\s*date|date|تاریخ\s*(?:فاکتور|صورتحساب)?",
     }
     if field_name in text_labels:
         labelled = _labelled_value(normalized_quote, text_labels[field_name])
@@ -284,16 +284,16 @@ def _correction_supported(field_name: str, value: str, quote: str) -> bool:
         if date_value is None:
             return False
         if expected.casefold() == "jalali":
-            return bool(re.search(r"(?<!\\d)1[34]\\d{2}[/-]\\d{1,2}[/-]\\d{1,2}(?!\\d)", date_value))
+            return bool(re.search(r"(?<!\d)1[34]\d{2}[/-]\d{1,2}[/-]\d{1,2}(?!\d)", date_value))
         if expected.casefold() == "gregorian":
-            return bool(re.search(r"(?<!\\d)(?:19|20)\\d{2}[/-]\\d{1,2}[/-]\\d{1,2}(?!\\d)", date_value))
+            return bool(re.search(r"(?<!\d)(?:19|20)\d{2}[/-]\d{1,2}[/-]\d{1,2}(?!\d)", date_value))
         return False
 
     money_labels = {
-        "subtotal": r"subtotal|sub-total|جمع\\s*جزء",
+        "subtotal": r"subtotal|sub-total|جمع\s*جزء",
         "tax": r"tax|vat|مالیات",
         "discount": r"discount|تخفیف",
-        "total": r"grand\\s*total|total\\s*(?:due|amount)?|amount\\s*due|مبلغ\\s*(?:کل|نهایی)|جمع\\s*(?:کل|نهایی)",
+        "total": r"grand\s*total|total\s*(?:due|amount)?|amount\s*due|مبلغ\s*(?:کل|نهایی)|جمع\s*(?:کل|نهایی)",
     }
     if field_name in money_labels:
         labelled = _labelled_value(normalized_quote, money_labels[field_name])
@@ -305,19 +305,19 @@ def _correction_supported(field_name: str, value: str, quote: str) -> bool:
     if field_name in {"currency", "currency_unit"}:
         labelled = _labelled_value(
             normalized_quote,
-            r"currency|currency\\s*unit|amount|total|grand\\s*total|amount\\s*due|مبلغ|جمع|واحد\\s*پول|ارز",
+            r"currency|currency\s*unit|amount|total|grand\s*total|amount\s*due|مبلغ|جمع|واحد\s*پول|ارز",
         )
         if labelled is None:
             return False
         token = expected.casefold()
         aliases = {
-            "usd": r"(?<![a-z])(?:usd|us\\s*dollars?)(?![a-z])|\\$",
+            "usd": r"(?<![a-z])(?:usd|us\s*dollars?)(?![a-z])|\$",
             "eur": r"(?<![a-z])(?:eur|euros?)(?![a-z])|€",
             "gbp": r"(?<![a-z])(?:gbp|pounds?)(?![a-z])|£",
-            "irr": r"(?<![a-z])irr(?![a-z])|ریال|\\brials?\\b",
-            "rial": r"(?<![a-z])irr(?![a-z])|ریال|\\brials?\\b",
-            "toman": r"تومان|\\btomans?\\b",
-            "tomans": r"تومان|\\btomans?\\b",
+            "irr": r"(?<![a-z])irr(?![a-z])|ریال|\brials?\b",
+            "rial": r"(?<![a-z])irr(?![a-z])|ریال|\brials?\b",
+            "toman": r"تومان|\btomans?\b",
+            "tomans": r"تومان|\btomans?\b",
         }
         if token in aliases:
             return bool(re.search(aliases[token], labelled, re.IGNORECASE))

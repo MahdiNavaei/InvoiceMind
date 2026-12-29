@@ -238,12 +238,11 @@ def test_passwords_are_stored_as_hashes():
 
 
 def _synthetic_text_pdf(lines: list[str]) -> bytes:
-    import zlib
     text_ops = ["BT /F1 11 Tf 72 740 Td"]
     for index, line in enumerate(lines):
         if index:
             text_ops.append("0 -18 Td")
-        escaped = line.replace("\\\\", "\\\\\\\\").replace("(", "\\\\(").replace(")", "\\\\)")
+        escaped = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
         text_ops.append(f"({escaped}) Tj")
     text_ops.append("ET")
     stream = " ".join(text_ops).encode("latin-1")
@@ -251,19 +250,19 @@ def _synthetic_text_pdf(lines: list[str]) -> bytes:
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
-        b"<< /Length " + str(len(stream)).encode() + b" >>\\nstream\\n" + stream + b"\\nendstream",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
-    pdf = bytearray(b"%PDF-1.4\\n")
+    pdf = bytearray(b"%PDF-1.4\n")
     offsets = [0]
     for index, obj in enumerate(objects, 1):
         offsets.append(len(pdf))
-        pdf.extend(f"{index} 0 obj\\n".encode() + obj + b"\\nendobj\\n")
+        pdf.extend(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
     xref = len(pdf)
-    pdf.extend(f"xref\\n0 {len(offsets)}\\n0000000000 65535 f \\n".encode())
+    pdf.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode())
     for offset in offsets[1:]:
-        pdf.extend(f"{offset:010d} 00000 n \\n".encode())
-    pdf.extend(f"trailer\\n<< /Size {len(offsets)} /Root 1 0 R >>\\nstartxref\\n{xref}\\n%%EOF\\n".encode())
+        pdf.extend(f"{offset:010d} 00000 n \n".encode())
+    pdf.extend(f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
     return bytes(pdf)
 
 
