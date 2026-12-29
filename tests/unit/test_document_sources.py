@@ -73,7 +73,9 @@ def test_image_ocr_returns_configured_language_confidence_and_regions(monkeypatc
 
     def fake_run(command, *, check, capture_output, text, encoding, timeout):
         seen.update(command=command, timeout=timeout)
-        if command[1:] == ["--list-langs"]:\n            return subprocess.CompletedProcess(command, 0, stdout="List of available languages (3):\\neng\\nfas\\nosd\\n")\n        output = (
+        if command[1:] == ["--list-langs"]:
+            return subprocess.CompletedProcess(command, 0, stdout="List of available languages (3):\\neng\\nfas\\nosd\\n")
+        output = (
             "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
             "5\t1\t1\t1\t1\t1\t1\t2\t25\t10\t90\tTotal:\n"
             "5\t1\t1\t1\t1\t2\t30\t2\t30\t10\t80\t12.50\n"
