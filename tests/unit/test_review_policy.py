@@ -59,3 +59,36 @@ def test_review_policy_low_quality_escalation():
     )
     assert decision["decision"] == "NEEDS_REVIEW"
     assert "LOW_QUALITY_INPUT" in decision["reason_codes"]
+
+def test_generic_page_evidence_cannot_auto_approve_invoice_values():
+    result = _good_result()
+    result["evidence"] = [{"page": 1, "snippet": "entire document"}]
+    result["field_evidence"]["total"] = [{"page": 1}]
+    decision = evaluate_review_decision(
+        result=result,
+        issues=[],
+        extraction_confidence=0.95,
+        ocr_confidence=0.93,
+        quality_tier="HIGH",
+        quality_score=0.91,
+    )
+    assert decision["decision"] == "NEEDS_REVIEW"
+    assert "EVIDENCE_INSUFFICIENT" in decision["reason_codes"]
+
+
+def test_each_present_monetary_field_requires_its_own_quote():
+    result = _good_result()
+    result["subtotal"] = 100.0
+    result["tax"] = 8.0
+    result["field_evidence"]["subtotal"] = [{"page": 1, "snippet": "Subtotal: 100.00 USD"}]
+    result["field_evidence"]["tax"] = []
+    decision = evaluate_review_decision(
+        result=result,
+        issues=[],
+        extraction_confidence=0.95,
+        ocr_confidence=0.93,
+        quality_tier="HIGH",
+        quality_score=0.91,
+    )
+    assert decision["decision"] == "NEEDS_REVIEW"
+    assert "EVIDENCE_INSUFFICIENT" in decision["reason_codes"]
