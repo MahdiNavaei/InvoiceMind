@@ -269,6 +269,15 @@ async function screenshot(page, name, width, height, expectedDir) {
     await screenshot(reviewerPage, "review-en-1024", 1024, 900, "ltr");
     await screenshot(reviewerPage, "review-en-390", 390, 844, "ltr");
 
+    await reviewerPage.goto(baseUrl + duplicateDetailPath);
+    await reviewerPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor();
+    await reviewerPage.getByLabel("Reason for action").fill("Same vendor and number, but source amount and date differ");
+    await reviewerPage.getByRole("button", { name: "Confirm duplicate" }).click();
+    await reviewerPage.getByText("Revision 1 saved.").waitFor({ timeout: 8000 });
+    await reviewerPage.getByText("DUPLICATE_CONFIRMED").waitFor();
+    await approverPage.goto(baseUrl + duplicateDetailPath);
+    await approverPage.getByText("Export is not ready yet").waitFor({ timeout: 8000 });
+
     const viewerContext = await browser.newContext();
     const viewerPage = await viewerContext.newPage();
     await login(viewerPage, ...users.viewer);
@@ -286,6 +295,22 @@ async function screenshot(page, name, width, height, expectedDir) {
       return response.status;
     }, runId);
     assert.equal(apiCrossTenant, 404, "Frontend proxy must preserve tenant isolation");
+    const otherTokenResponse = await fetch("http://127.0.0.1:8000/v1/auth/token", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: users.other[0], password: users.other[1] }),
+    });
+    assert.equal(otherTokenResponse.status, 200);
+    const otherToken = (await otherTokenResponse.json()).access_token;
+    const duplicateCrossTenant = await fetch("http://127.0.0.1:8000/v1/runs/" + encodeURIComponent(runId) + "/duplicates", {
+      headers: { Authorization: "Bearer " + otherToken },
+    });
+    assert.equal(duplicateCrossTenant.status, 404, "Duplicate endpoint must not reveal another tenant's run");
+    const tenantBInbox = await fetch("http://127.0.0.1:8000/v1/runs?limit=500", {
+      headers: { Authorization: "Bearer " + otherToken },
+    });
+    assert.equal(tenantBInbox.status, 200);
+    const tenantBRuns = await tenantBInbox.json();
+    assert.equal(tenantBRuns.items.some((item) => item.run_id === runId), false, "Tenant B inbox must omit tenant A's run");
 
     const expiredContext = await browser.newContext();
     await expiredContext.addCookies([{ name: "invoicemind_session", value: "expired-session-token", url: baseUrl, httpOnly: true, sameSite: "Lax" }]);
