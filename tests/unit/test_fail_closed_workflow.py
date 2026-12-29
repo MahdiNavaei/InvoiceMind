@@ -1,0 +1,73 @@
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+from app import orchestrator
+from app.routers import runs
+from app.services.extraction import OCRResult
+from app.orchestrator import StageExecutionError
+
+
+def test_ocr_stage_fails_closed_without_source_text(monkeypatch):
+    monkeypatch.setattr(
+        orchestrator,
+        "run_ocr",
+        lambda *_args: OCRResult(
+            text="",
+            provider="unavailable",
+            confidence=0.0,
+            details={"reason": "no_ocr_engine_available"},
+        ),
+    )
+    doc = SimpleNamespace(storage_path="/unused/invoice.pdf", filename="invoice.pdf")
+
+    with pytest.raises(StageExecutionError) as exc:
+        orchestrator._stage_ocr("run-1", doc, {})
+
+    assert exc.value.error_code == "OCR_UNAVAILABLE"
+
+
+def test_review_required_run_does_not_write_export_artifact(monkeypatch):
+    def fail_if_saved(*_args, **_kwargs):
+        raise AssertionError("review-required run must not write an export artifact")
+
+    monkeypatch.setattr(orchestrator, "save_run_artifact", fail_if_saved)
+    details = orchestrator._stage_export(
+        "run-1",
+        {
+            "quality_status": "NEEDS_REVIEW",
+            "quality_reasons": ["EVIDENCE_INSUFFICIENT"],
+            "review_decision": "NEEDS_REVIEW",
+        },
+    )
+
+    assert details == {"export_artifact": None, "skipped": "REVIEW_REQUIRED"}
+
+
+def test_export_api_rejects_review_required_run(monkeypatch):
+    run = SimpleNamespace(
+        id="run-1",
+        tenant_id="tenant-1",
+        status="NEEDS_REVIEW",
+        review_decision="NEEDS_REVIEW",
+        result_json='{"total": 108}',
+    )
+    monkeypatch.setattr(runs, "get_run", lambda *_args, **_kwargs: run)
+    monkeypatch.setattr(
+        runs,
+        "append_audit_event",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("rejected export must not be audited as exported")
+        ),
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        runs.export_run_output(
+            "run-1",
+            db=object(),
+            user={"tenant_id": "tenant-1", "username": "reviewer", "roles": ["Approver"]},
+        )
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "Run must be approved before export"
