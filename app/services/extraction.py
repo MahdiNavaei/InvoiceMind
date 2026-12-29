@@ -780,9 +780,33 @@ def _build_field_evidence(result: dict[str, Any], source_pages: list[dict[str, A
             "currency", "currency_unit", "total", "subtotal", "tax", "discount")
     evidence = {key: _find_value_evidence(result.get(key), source_pages) if result.get(key) is not None else [] for key in keys}
     for index, line in enumerate(result.get("line_items") or []):
-        for field_name, value in line.items():
-            evidence[f"line_items.{index}.{field_name}"] = _find_value_evidence(value, source_pages)
+        row_evidence = _find_line_item_evidence(line, source_pages)
+        for field_name in line:
+            evidence[f"line_items.{index}.{field_name}"] = row_evidence.get(field_name, [])
     return evidence
+
+
+def _find_line_item_evidence(line: dict[str, Any], source_pages: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    for page in source_pages:
+        source = str(page.get("text") or "")
+        page_number = int(page.get("page", 1))
+        for raw_quote in source.splitlines():
+            quote = raw_quote.strip()
+            parsed, issues = _extract_line_items(quote)
+            if issues or parsed != [line]:
+                continue
+            start = source.find(quote)
+            if start < 0:
+                continue
+            region = {"kind": "text_span", "start": start, "end": start + len(quote)}
+            bbox = _bbox_for_span(page, start, start + len(quote))
+            if bbox:
+                region["bbox"] = bbox
+            return {
+                name: [{"page": page_number, "snippet": quote, "region": region}]
+                for name in line
+            }
+    return {}
 
 
 def _find_value_evidence(value: Any, source_pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
