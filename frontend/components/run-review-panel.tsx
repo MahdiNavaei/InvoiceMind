@@ -2,14 +2,16 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { DuplicateSignal } from "@/lib/api";
 import { Lang } from "@/lib/i18n";
 
 type Page = { page: number; text: string };
 type Evidence = { page?: number; snippet?: string; quote?: string; region?: { start?: number; end?: number } };
 type Revision = { revision: number; action: string; actor: string; reason: string; created_at: string };
 
-export function RunReviewPanel({ lang, runId, result, pages, history, roles }: {
+export function RunReviewPanel({ lang, runId, result, pages, history, roles, duplicateSignal }: {
   lang: Lang; runId: string; result: Record<string, unknown>; pages: Page[] | null; history: Revision[] | null; roles: string[];
+  duplicateSignal: DuplicateSignal | null;
 }) {
   const fa = lang === "fa";
   const router = useRouter();
@@ -29,6 +31,9 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles }: {
   const canCorrect = rolesSet.has("Admin") || rolesSet.has("Reviewer");
   const canApprove = rolesSet.has("Admin") || rolesSet.has("Approver");
   const last = history?.[history.length - 1];
+  const needsDuplicateReview = duplicateSignal?.status === "POTENTIAL_MATCH" || duplicateSignal?.status === "COMPARISON_LIMITED";
+  const duplicateReview = (result._duplicate_review || null) as { action?: string; analysis_fingerprint?: string } | null;
+  const duplicateReviewCurrent = Boolean(duplicateReview?.analysis_fingerprint && duplicateReview.analysis_fingerprint === duplicateSignal?.analysis_fingerprint);
   const setFieldFromEvidence = (next: string) => {
     setField(next);
     setValue(String(result[next] ?? ""));
@@ -36,7 +41,7 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles }: {
     if (item) { setPageNumber(item.page || 1); setQuote(item.snippet || item.quote || ""); }
     else setQuote("");
   };
-  async function send(action: "CORRECT" | "APPROVE" | "REJECT") {
+  async function send(action: "CORRECT" | "APPROVE" | "REJECT" | "DUPLICATE_DISMISS" | "DUPLICATE_CONFIRM") {
     setBusy(true); setFeedback("");
     try {
       const corrections: Record<string, unknown> = {};
@@ -75,6 +80,56 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles }: {
         <div><p className="eyebrow">{fa ? "میز بازبینی" : "REVIEW WORKBENCH"}</p><h3>{fa ? "اصلاح، تأیید و رد با شواهد" : "Correct, approve, or reject with evidence"}</h3></div>
         <span className="badge">{fa ? "نسخه" : "Revision"} {currentRevision}</span>
       </div>
+      <section className="duplicate-signal" aria-labelledby="duplicate-signal-title">
+        <h4 id="duplicate-signal-title">{fa ? "بررسی تکراری احتمالی" : "Potential duplicate check"}</h4>
+        <p className="muted">
+          {fa
+            ? "این بررسی فقط در مستأجر فعلی و با تطبیق هش دقیق فایل یا فروشنده و شماره فاکتور نرمال‌شده انجام می‌شود. این سیگنال به‌تنهایی سند را رد یا پرداختی انجام نمی‌دهد."
+            : "This check is tenant-scoped and uses exact file SHA-256 or normalized vendor plus invoice number. A signal never rejects an invoice or initiates payment by itself."}
+        </p>
+        {!duplicateSignal ? (
+          <p role="status" className="form-error">{fa ? "بررسی تکراری در دسترس نیست." : "Duplicate check is unavailable."}</p>
+        ) : duplicateSignal.status === "POTENTIAL_MATCH" ? (
+          <>
+            <p role="status"><span className="badge warn">{fa ? `تطبیق احتمالی: ${duplicateSignal.candidate_count}` : `Potential matches: ${duplicateSignal.candidate_count}`}</span></p>
+            <ul>
+              {duplicateSignal.candidates.map((candidate) => (
+                <li key={candidate.run_id} style={{ marginBlock: 8 }}>
+                  <Link href={`/${lang}/runs/${encodeURIComponent(candidate.run_id)}`}>{candidate.run_id}</Link>
+                  <span className="muted"> · {candidate.match_types.join(", ")}</span>
+                  <ul>
+                    {Object.entries(candidate.comparisons).map(([name, value]) => (
+                      <li key={name}>{name}: {value.status} ({value.current ?? "-"} / {value.candidate ?? "-"})</li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : duplicateSignal.status === "COMPARISON_LIMITED" ? (
+          <p role="status" className="form-error">{fa ? "مقایسه به ۵۰۰ اجرای اخیر محدود است؛ نبود تطبیق تأیید نشده است." : "Comparison is limited to the latest 500 runs; a clean result is not established."}</p>
+        ) : duplicateSignal.status === "INSUFFICIENT_DATA" ? (
+          <p role="status" className="muted">{fa ? "فروشنده و شماره فاکتور کامل نیستند و هش فایل در دسترس نیست." : "Vendor and invoice number are incomplete, and no file hash is available."}</p>
+        ) : (
+          <p role="status" className="muted">{fa ? "در داده‌های مقایسه‌شده تطبیقی پیدا نشد." : "No match was found in the compared tenant records."}</p>
+        )}
+        {duplicateReview ? (
+          <p className={duplicateReviewCurrent ? "review-success" : "form-error"} role="status">
+            {fa ? "وضعیت بازبینی تکراری: " : "Duplicate review disposition: "}{duplicateReview.action || "-"}
+            {!duplicateReviewCurrent ? (fa ? " · این بررسی قدیمی است و باید دوباره انجام شود." : " · This review is stale and must be repeated.") : ""}
+          </p>
+        ) : null}
+        {canCorrect && needsDuplicateReview ? (
+          <div className="inline-actions">
+            <button className="btn secondary" type="button" disabled={busy} onClick={() => send("DUPLICATE_DISMISS")}>
+              {fa ? "ثبت به‌عنوان غیرتکراری" : "Mark as not duplicate"}
+            </button>
+            <button className="btn ghost" type="button" disabled={busy} onClick={() => send("DUPLICATE_CONFIRM")}>
+              {fa ? "تأیید تکراری بودن" : "Confirm duplicate"}
+            </button>
+          </div>
+        ) : null}
+      </section>
       {!pages ? <p className="form-error" role="status">{fa ? "متن منبع برای این اجرا موجود نیست؛ اصلاح و تأیید غیرفعال است." : "Source text is unavailable. Corrections and approval are disabled."}</p> : null}
       {last ? <p className="muted">{fa ? "آخرین اقدام" : "Latest action"}: <strong>{last.action}</strong> · {last.actor} · {last.reason}</p> : <p className="muted">{fa ? "هنوز نسخه بازبینی ثبت نشده است." : "No review revision has been recorded yet."}</p>}
       {canCorrect || canApprove ? (
