@@ -135,7 +135,10 @@ def evaluate_review_decision(
         if not _is_value_valid(value, field_def.get("type")):
             critical_parse_fail.append(key)
 
-    critical_mismatch = [i for i in issues if i.get("code") in {"MISSING_REQUIRED_FIELDS", "TOTAL_MISMATCH"}]
+    critical_mismatch = [
+        issue for issue in issues
+        if issue.get("severity") == "error" or issue.get("code") in {"MISSING_REQUIRED_FIELDS", "TOTAL_MISMATCH"}
+    ]
     gate2_pass = not critical_parse_fail and not critical_mismatch
     gate_results["critical_fields"] = {
         "passed": gate2_pass,
