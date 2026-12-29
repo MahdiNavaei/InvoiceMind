@@ -76,6 +76,15 @@ def build_duplicate_signal(
     target_keys = _value_keys(target_result)
     target_hash = target.get("content_sha256")
     candidates: list[dict[str, Any]] = []
+    unhashed_record_ids = sorted(
+        str(other.get("run_id"))
+        for other in records
+        if other.get("run_id") != target.get("run_id")
+        and other.get("document_id") != target.get("document_id")
+        and not other.get("content_sha256")
+    )
+    hash_comparison_available = bool(target_hash) and not unhashed_record_ids
+    comparison_limited = comparison_limited or not hash_comparison_available
 
     for other in records:
         if other.get("run_id") == target.get("run_id") or other.get("document_id") == target.get("document_id"):
@@ -118,6 +127,7 @@ def build_duplicate_signal(
         "target": {"run_id": target.get("run_id"), "keys": target_keys, "content_sha256": target_hash},
         "candidates": candidates,
         "comparison_limited": comparison_limited,
+        "unhashed_record_ids": unhashed_record_ids,
     }
     fingerprint = hashlib.sha256(
         json.dumps(material, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -138,5 +148,6 @@ def build_duplicate_signal(
         "candidate_count": len(candidates),
         "analysis_fingerprint": fingerprint,
         "comparison_limited": comparison_limited,
+        "hash_comparison_available": hash_comparison_available,
         "criteria": ["same_tenant_exact_content_sha256", "normalized_vendor_and_invoice_number"],
     }
