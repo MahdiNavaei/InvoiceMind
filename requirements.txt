@@ -7,5 +7,4 @@ httpx>=0.27,<1
 pytest>=7,<10
 PyYAML>=6,<7
 pypdf>=7.4,<8
-Pillow>=13.1,<14
 pytesseract>=0.3.13,<0.4
