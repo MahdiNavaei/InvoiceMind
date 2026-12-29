@@ -78,11 +78,16 @@ def test_export_api_allows_an_approved_run(monkeypatch):
         id="run-approved",
         tenant_id="tenant-1",
         status="SUCCESS",
-        review_decision="AUTO_APPROVED",
+        review_decision="APPROVED",
         result_json='{"total": 108}',
     )
     exported = []
     monkeypatch.setattr(runs, "get_run", lambda *_args, **_kwargs: run)
+    monkeypatch.setattr(
+        runs,
+        "_latest_review_revision",
+        lambda *_args, **_kwargs: SimpleNamespace(action="APPROVED", result_json='{"total": 108}'),
+    )
     monkeypatch.setattr(runs, "append_audit_event", lambda *args, **kwargs: exported.append((args, kwargs)))
 
     response = runs.export_run_output(
@@ -93,6 +98,6 @@ def test_export_api_allows_an_approved_run(monkeypatch):
     )
 
     assert response.status == "SUCCESS"
-    assert response.review_decision == "AUTO_APPROVED"
+    assert response.review_decision == "APPROVED"
     assert response.result == {"total": 108}
     assert len(exported) == 1
