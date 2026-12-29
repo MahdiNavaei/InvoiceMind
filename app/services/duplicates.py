@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import unicodedata
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+
+def _text_key(value: Any) -> str | None:
+    if value is None:
+        return None
+    normalized = unicodedata.normalize("NFKC", str(value)).casefold().strip()
+    key = "".join(character for character in normalized if character.isalnum())
+    return key or None
+
+
+def _currency_key(result: dict[str, Any]) -> str | None:
+    raw = result.get("currency_unit") or result.get("currency")
+    value = _text_key(raw)
+    if not value:
+        return None
+    if value in {"irr", "rial", "rials", "riyal", "riyals", "ریال"}:
+        return "IRR"
+    if value in {"toman", "tomans", "تومان"}:
+        return "TOMAN"
+    return value.upper()
+
+
+def _amount_key(value: Any) -> str | None:
+    if value is None:
+        return None
+    try:
+        amount = Decimal(str(value).replace(",", "").strip())
+    except (InvalidOperation, ValueError):
+        return None
+    if not amount.is_finite():
+        return None
+    return format(amount.normalize(), "f")
+
+
+def _date_key(result: dict[str, Any]) -> str | None:
+    value = result.get("invoice_date")
+    key = _text_key(value)
+    if not key:
+        return None
+    # Keep calendar systems distinct. This normalizes separators and leading
+    # zero differences without converting between Jalali and Gregorian dates.
+    calendar = _text_key(result.get("invoice_date_calendar")) or "unknown"
+    match = re.fullmatch(r"(1[0-5]\d{2}|20\d{2})(\d{1,2})(\d{1,2})", key)
+    if match:
+        year, month, day = match.groups()
+        return f"{calendar}:{int(year):04d}-{int(month):02d}-{int(day):02d}"
+    return f"{calendar}:{key}"
+
+
+def _value_keys(result: dict[str, Any]) -> dict[str, str | None]:
+    return {
+        "vendor_name": _text_key(result.get("vendor_name")),
+        "invoice_no": _text_key(result.get("invoice_no")),
+        "invoice_date": _date_key(result),
+        "currency": _currency_key(result),
+        "total": _amount_key(result.get("total")),
+    }
+
+
+def build_duplicate_signal(
+    target: dict[str, Any],
+    records: list[dict[str, Any]],
+    *,
+    comparison_limited: bool = False,
+) -> dict[str, Any]:
+    target_result = target.get("result") if isinstance(target.get("result"), dict) else {}
+    target_keys = _value_keys(target_result)
+    target_hash = target.get("content_sha256")
+    candidates: list[dict[str, Any]] = []
+
+    for other in records:
+        if other.get("run_id") == target.get("run_id") or other.get("document_id") == target.get("document_id"):
+            continue
+        other_result = other.get("result") if isinstance(other.get("result"), dict) else {}
+        other_keys = _value_keys(other_result)
+        other_hash = other.get("content_sha256")
+        exact_hash = bool(target_hash and other_hash and target_hash == other_hash)
+        same_identity = bool(
+            target_keys["vendor_name"]
+            and target_keys["invoice_no"]
+            and target_keys["vendor_name"] == other_keys["vendor_name"]
+            and target_keys["invoice_no"] == other_keys["invoice_no"]
+        )
+        if not exact_hash and not same_identity:
+            continue
+
+        comparisons: dict[str, dict[str, str | None]] = {}
+        reason_codes: list[str] = []
+        if exact_hash:
+            reason_codes.append("exact_content_hash")
+        if same_identity:
+            reason_codes.append("normalized_vendor_invoice_number_match")
+        for name in ("invoice_date", "currency", "total"):
+            current, previous = target_keys[name], other_keys[name]
+            state = "unknown" if current is None or previous is None else ("match" if current == previous else "different")
+            comparisons[name] = {"status": state, "current": current, "candidate": previous}
+            reason_codes.append(f"{name}_{state}")
+        candidates.append({
+            "run_id": str(other.get("run_id")),
+            "document_id": str(other.get("document_id")),
+            "match_types": (["exact_content_hash"] if exact_hash else [])
+            + (["normalized_invoice_identity"] if same_identity else []),
+            "reason_codes": reason_codes,
+            "comparisons": comparisons,
+        })
+
+    candidates.sort(key=lambda item: (item["run_id"], item["document_id"]))
+    material = {
+        "target": {"run_id": target.get("run_id"), "keys": target_keys, "content_sha256": target_hash},
+        "candidates": candidates,
+        "comparison_limited": comparison_limited,
+    }
+    fingerprint = hashlib.sha256(
+        json.dumps(material, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+
+    identity_ready = bool(target_keys["vendor_name"] and target_keys["invoice_no"])
+    if candidates:
+        state = "POTENTIAL_MATCH"
+    elif comparison_limited:
+        state = "COMPARISON_LIMITED"
+    elif identity_ready or target_hash:
+        state = "NO_MATCH"
+    else:
+        state = "INSUFFICIENT_DATA"
+    return {
+        "status": state,
+        "candidates": candidates,
+        "candidate_count": len(candidates),
+        "analysis_fingerprint": fingerprint,
+        "comparison_limited": comparison_limited,
+        "criteria": ["same_tenant_exact_content_sha256", "normalized_vendor_and_invoice_number"],
+    }
