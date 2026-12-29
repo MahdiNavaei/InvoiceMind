@@ -82,6 +82,16 @@ def test_image_ocr_returns_configured_language_confidence_and_regions(monkeypatc
     assert source["details"]["pages"][0]["words"][1]["bbox"] == {
         "x": 30, "y": 2, "width": 30, "height": 10
     }
+    extracted = run_structured_extraction(
+        text=source["text"],
+        filename=image_path.name,
+        language="en",
+        source_pages=source["details"]["pages"],
+        ocr_confidence=source["confidence"],
+    )
+    assert extracted.result["field_evidence"]["total"][0]["region"]["bbox"] == {
+        "x": 1, "y": 2, "width": 59, "height": 10
+    }
 
 
 def test_unsupported_format_and_empty_ocr_fail_closed(tmp_path):
