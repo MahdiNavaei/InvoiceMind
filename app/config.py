@@ -39,6 +39,7 @@ class Settings:
     local_model_name: str = os.getenv("INVOICEMIND_LOCAL_MODEL_NAME", "qwen2.5:7b-instruct")
     model_timeout_seconds: int = int(os.getenv("INVOICEMIND_MODEL_TIMEOUT_SECONDS", "15"))
     max_model_input_chars: int = int(os.getenv("INVOICEMIND_MAX_MODEL_INPUT_CHARS", "100000"))
+    max_model_response_bytes: int = int(os.getenv("INVOICEMIND_MAX_MODEL_RESPONSE_BYTES", "1000000"))
     max_xlsx_rows_per_sheet: int = int(os.getenv("INVOICEMIND_MAX_XLSX_ROWS_PER_SHEET", "20000"))
     quarantine_low_quality: bool = os.getenv("INVOICEMIND_QUARANTINE_LOW_QUALITY", "false").lower() in {"1", "true", "yes", "on"}
     allowed_mime_types: tuple[str, ...] = tuple(
@@ -132,6 +133,8 @@ def validate_settings(cfg: Settings) -> None:
         raise ValueError("OCR and model timeouts must be >= 1 second")
     if cfg.max_model_input_chars <= 0:
         raise ValueError("INVOICEMIND_MAX_MODEL_INPUT_CHARS must be > 0")
+    if cfg.max_model_response_bytes <= 0:
+        raise ValueError("INVOICEMIND_MAX_MODEL_RESPONSE_BYTES must be > 0")
     if cfg.extraction_provider not in {"deterministic", "ollama", "openai_compatible"}:
         raise ValueError("INVOICEMIND_EXTRACTION_PROVIDER must be deterministic, ollama, or openai_compatible")
     if not cfg.ocr_languages or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+_" for ch in cfg.ocr_languages):
