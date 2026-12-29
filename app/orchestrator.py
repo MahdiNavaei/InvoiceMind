@@ -426,23 +426,7 @@ def _stage_persist(run_id: str, context: dict[str, Any]) -> dict[str, Any]:
 
 
 def _stage_export(run_id: str, context: dict[str, Any]) -> dict[str, Any]:
-    quality_status = context.get("quality_status", "SUCCESS")
-    reason_codes = context.get("quality_reasons") or []
-    review_decision = context.get("review_decision", "AUTO_APPROVED")
-    if quality_status == "NEEDS_REVIEW" or review_decision not in {"AUTO_APPROVED", "APPROVED"}:
-        return {"export_artifact": None, "skipped": "REVIEW_REQUIRED"}
-    export_summary = {
-        "run_id": run_id,
-        "quality_status": quality_status,
-        "review_decision": review_decision,
-        "quality_reason_codes": reason_codes,
-        "exported_at_unix": int(time.time()),
-    }
-    try:
-        save_run_artifact(run_id, "export_summary.json", to_json_bytes(export_summary))
-    except OSError as exc:
-        raise StageExecutionError("STORAGE_UNAVAILABLE", retryable=True, detail=str(exc)) from exc
-    return {"export_artifact": "export_summary.json"}
+    return {"export_artifact": None, "skipped": "EXPLICIT_REVIEW_APPROVAL_REQUIRED"}
 
 
 def _ensure_not_cancelled(db: Session, run, stage: str) -> None:
