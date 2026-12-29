@@ -114,6 +114,13 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
         ) : (
           <p role="status" className="muted">{fa ? "در داده‌های مقایسه‌شده تطبیقی پیدا نشد." : "No match was found in the compared tenant records."}</p>
         )}
+        {duplicateSignal?.comparison_limited && duplicateSignal.status === "POTENTIAL_MATCH" ? (
+          <p role="status" className="form-error">
+            {fa
+              ? "پوشش هش فایل کامل نیست یا فقط ۵۰۰ اجرای اخیر بررسی شده است؛ تصمیم بازبینی باید این محدودیت را در نظر بگیرد."
+              : "Hash coverage is incomplete or only the latest 500 runs were compared; account for this limit in the reviewer disposition."}
+          </p>
+        ) : null}
         {duplicateReview ? (
           <p className={duplicateReviewCurrent ? "review-success" : "form-error"} role="status">
             {fa ? "وضعیت بازبینی تکراری: " : "Duplicate review disposition: "}{duplicateReview.action || "-"}
