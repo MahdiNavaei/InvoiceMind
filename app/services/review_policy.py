@@ -148,7 +148,7 @@ def evaluate_review_decision(
     evidence_present = 0
     field_evidence = result.get("field_evidence") or {}
     for field_def in fields:
-        if not field_def.get("critical", False) or not field_def.get("evidence_required", False):
+        if not field_def.get("evidence_required", False):
             continue
         key = FIELD_NAME_MAP.get(field_def["name"], field_def["name"])
         evidence_required.append(key)
