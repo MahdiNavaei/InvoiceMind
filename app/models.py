@@ -32,6 +32,15 @@ class Document(Base):
     quarantine_items: Mapped[list["QuarantineItem"]] = relationship("QuarantineItem", back_populates="document")
 
 
+class DocumentFingerprint(Base):
+    __tablename__ = "document_fingerprints"
+
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id"), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Run(Base):
     __tablename__ = "runs"
 
