@@ -126,7 +126,33 @@ async function screenshot(page, name, width, height, expectedDir) {
     const detailPath = await detailLink.getAttribute("href");
     const runId = decodeURIComponent(new URL(detailPath, baseUrl).pathname.split("/").pop());
     await waitForRunSource(runId);
+
+    const duplicatePdf = syntheticPdf([
+      "Vendor: Example Supply",
+      "Invoice No: EX-E2E-100",
+      "Invoice Date: 2026-03-15",
+      "Subtotal: 110.00 USD",
+      "Tax: 27.50 USD",
+      "Total: 137.50 USD",
+    ]);
+    await reviewerPage.goto(baseUrl + "/en/upload");
+    await reviewerPage.locator('input[type="file"]').setInputFiles({
+      name: "synthetic-review-variant.pdf",
+      mimeType: "application/pdf",
+      buffer: duplicatePdf,
+    });
+    await reviewerPage.getByRole("button", { name: "Submit Document" }).click();
+    await reviewerPage.getByText("Document was accepted successfully.").waitFor({ timeout: 15000 });
+    const duplicateDetailLink = reviewerPage.getByRole("link", { name: "Open Run Detail" });
+    await duplicateDetailLink.waitFor();
+    const duplicateDetailPath = await duplicateDetailLink.getAttribute("href");
+    const duplicateRunId = decodeURIComponent(new URL(duplicateDetailPath, baseUrl).pathname.split("/").pop());
+    assert.notEqual(duplicateRunId, runId);
+    await waitForRunSource(duplicateRunId);
+
     await reviewerPage.goto(baseUrl + "/en/runs");
+    await reviewerPage.getByRole("link", { name: runId }).waitFor({ timeout: 8000 });
+    await reviewerPage.getByRole("row").filter({ hasText: runId }).getByText("Potential match (1)").waitFor({ timeout: 8000 });
     await reviewerPage.getByRole("link", { name: runId }).waitFor({ timeout: 8000 });
     await reviewerPage.goto(baseUrl + detailPath);
     try {
@@ -174,31 +200,41 @@ async function screenshot(page, name, width, height, expectedDir) {
       await reviewerPage.getByText("Revision " + (index + 2) + " saved.").waitFor({ timeout: 8000 });
     }
 
-    const concurrentQuote = "Total: 125.50 USD";
-    const concurrentSource = await reviewerPage.getByLabel("OCR source text").innerText();
-    const concurrentStart = concurrentSource.indexOf(concurrentQuote);
-    assert.ok(concurrentStart >= 0, "Concurrent correction must reference the rendered source quote");
-    const concurrentCorrection = {
-      action: "CORRECT",
-      reason: "Concurrent reviewer race check",
-      expected_revision: 6,
-      corrections: {
-        total: { value: "125.50", page: 1, quote: concurrentQuote, start: concurrentStart, end: concurrentStart + concurrentQuote.length }
-      }
-    };
-    const concurrentStatuses = await reviewerPage.evaluate(async ({ id, correction }) => {
-      const request = () => fetch("/api/invoicemind/runs/" + encodeURIComponent(id) + "/review", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(correction)
-      }).then((response) => response.status);
-      return Promise.all([request(), request()]);
-    }, { id: runId, correction: concurrentCorrection });
-    assert.deepEqual(concurrentStatuses.sort(), [200, 409],
-      "Concurrent reviewers at one revision must produce one save and one conflict");
-
     const approverContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const approverPage = await approverContext.newPage();
     await login(approverPage, ...users.approver);
+    const detailUrl = baseUrl + detailPath;
     await approverPage.goto(detailUrl);
+    await approverPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor();
+    const approvalBeforeDisposition = await approverPage.evaluate(async ({ id, revision }) => {
+      const response = await fetch("/api/invoicemind/runs/" + encodeURIComponent(id) + "/review", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "APPROVE", reason: "Approval before duplicate disposition", expected_revision: revision })
+      });
+      return { status: response.status, payload: await response.json() };
+    }, { id: runId, revision: 6 });
+    assert.equal(approvalBeforeDisposition.status, 409, "Potential duplicate must block approval until reviewed");
+    assert.equal(approvalBeforeDisposition.payload.detail?.error, "duplicate_review_required");
+
+    await reviewerPage.getByLabel("Reason for action").fill("Reviewed date and amount differences; same number was reused for a separate invoice");
+    await reviewerPage.getByRole("button", { name: "Mark as not duplicate" }).click();
+    await reviewerPage.getByText("Revision 7 saved.").waitFor({ timeout: 8000 });
+    const concurrentDisposition = {
+      action: "DUPLICATE_DISMISS",
+      reason: "Concurrent duplicate disposition race check",
+      expected_revision: 7,
+      corrections: {}
+    };
+    const concurrentStatuses = await reviewerPage.evaluate(async ({ id, disposition }) => {
+      const request = () => fetch("/api/invoicemind/runs/" + encodeURIComponent(id) + "/review", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(disposition)
+      }).then((response) => response.status);
+      return Promise.all([request(), request()]);
+    }, { id: runId, disposition: concurrentDisposition });
+    assert.deepEqual(concurrentStatuses.sort(), [200, 409],
+      "Concurrent duplicate dispositions at one revision must produce one save and one conflict");
+
+    await approverPage.reload();
     await approverPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor();
     const stale = await approverPage.evaluate(async (id) => {
       const response = await fetch("/api/invoicemind/runs/" + encodeURIComponent(id) + "/review", {
@@ -208,9 +244,10 @@ async function screenshot(page, name, width, height, expectedDir) {
       return response.status;
     }, runId);
     assert.equal(stale, 409, "Stale revision should conflict");
-    await approverPage.getByLabel("Reason for action").fill("Verified evidence and amount arithmetic");
+    await approverPage.reload();
+    await approverPage.getByLabel("Reason for action").fill("Verified evidence and duplicate disposition");
     await approverPage.getByRole("button", { name: "Approve invoice" }).click();
-    await approverPage.getByText("Revision 8 saved.").waitFor({ timeout: 8000 });
+    await approverPage.getByText("Revision 9 saved.").waitFor({ timeout: 8000 });
 
     await approverPage.reload();
     await approverPage.getByText("Export payload is available for this run.").waitFor({ timeout: 8000 });
@@ -220,7 +257,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.getByLabel("Exact source quote with its field label").fill("Total: 125.50 USD");
     await reviewerPage.getByLabel("Reason for action").fill("Reconfirming total against source");
     await reviewerPage.getByRole("button", { name: "Save correction" }).click();
-    await reviewerPage.getByText("Revision 9 saved.").waitFor();
+    await reviewerPage.getByText("Revision 10 saved.").waitFor();
     await approverPage.reload();
     await approverPage.getByText("Export is not ready yet").waitFor({ timeout: 8000 });
 
