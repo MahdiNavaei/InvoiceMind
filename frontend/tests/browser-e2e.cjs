@@ -186,15 +186,13 @@ async function screenshot(page, name, width, height, expectedDir) {
         total: { value: "125.50", page: 1, quote: concurrentQuote, start: concurrentStart, end: concurrentStart + concurrentQuote.length }
       }
     };
-    const concurrentResponses = await Promise.all([
-      reviewerContext.request.post(baseUrl + "/api/invoicemind/runs/" + encodeURIComponent(runId) + "/review", {
-        headers: { "Content-Type": "application/json" }, data: JSON.stringify(concurrentCorrection)
-      }),
-      reviewerContext.request.post(baseUrl + "/api/invoicemind/runs/" + encodeURIComponent(runId) + "/review", {
-        headers: { "Content-Type": "application/json" }, data: JSON.stringify(concurrentCorrection)
-      })
-    ]);
-    assert.deepEqual(concurrentResponses.map((response) => response.status()).sort(), [200, 409],
+    const concurrentStatuses = await reviewerPage.evaluate(async ({ id, correction }) => {
+      const request = () => fetch("/api/invoicemind/runs/" + encodeURIComponent(id) + "/review", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(correction)
+      }).then((response) => response.status);
+      return Promise.all([request(), request()]);
+    }, { id: runId, correction: concurrentCorrection });
+    assert.deepEqual(concurrentStatuses.sort(), [200, 409],
       "Concurrent reviewers at one revision must produce one save and one conflict");
 
     const approverContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
