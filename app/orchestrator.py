@@ -17,6 +17,7 @@ from app.repositories import count_runs_by_status, get_document, get_run, update
 from app.services.extraction import (
     OCRResult,
     StructuredExtractionResult,
+    ExtractionUnavailable,
     run_ocr,
     run_structured_extraction,
     to_json_bytes,
@@ -333,7 +334,10 @@ def _stage_extract(doc, context: dict[str, Any]) -> dict[str, Any]:
             language=doc.language,
             file_path=doc.storage_path,
             ocr_confidence=ocr.confidence,
+            source_pages=ocr.details.get("pages"),
         )
+    except ExtractionUnavailable as exc:
+        raise StageExecutionError("EXTRACTION_UNAVAILABLE", retryable=False, detail=str(exc)) from exc
     except MemoryError as exc:
         raise StageExecutionError("MODEL_OOM", retryable=True, detail=str(exc)) from exc
     context["extraction"] = extracted
