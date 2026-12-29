@@ -24,7 +24,8 @@ DEFAULT_METRICS_DEFINITIONS: dict[str, Any] = {
         {"name": "invoice_date", "type": "date", "required": True, "critical": True, "weight": 1.0, "evidence_required": True},
         {"name": "vendor_name", "type": "string", "required": True, "critical": True, "weight": 1.0, "evidence_required": True},
         {"name": "vendor_tax_id", "type": "string", "required": False, "critical": False, "weight": 0.5, "evidence_required": False},
-        {"name": "currency", "type": "string", "required": True, "critical": True, "weight": 1.0, "evidence_required": False},
+        {"name": "currency", "type": "string", "required": True, "critical": True, "weight": 1.0, "evidence_required": True},
+        {"name": "currency_unit", "type": "string", "required": True, "critical": True, "weight": 1.0, "evidence_required": True},
         {"name": "subtotal_amount", "type": "money", "required": True, "critical": False, "weight": 1.0, "evidence_required": True},
         {"name": "tax_amount", "type": "money", "required": True, "critical": False, "weight": 1.0, "evidence_required": True},
         {"name": "total_amount", "type": "money", "required": True, "critical": True, "weight": 1.2, "evidence_required": True},
@@ -40,6 +41,7 @@ FIELD_NAME_MAP = {
     "vendor_name": "vendor_name",
     "vendor_tax_id": "vendor_tax_id",
     "currency": "currency",
+    "currency_unit": "currency_unit",
     "subtotal_amount": "subtotal",
     "tax_amount": "tax",
     "total_amount": "total",
@@ -243,6 +245,12 @@ def _evidence_supports_value(evidence: Any, value: Any) -> bool:
         return False
     for item in evidence:
         if not isinstance(item, dict) or not isinstance(item.get("page"), int) or item["page"] < 1:
+            continue
+        region = item.get("region")
+        if not isinstance(region, dict) or region.get("kind") != "text_span":
+            continue
+        start, end = region.get("start"), region.get("end")
+        if not isinstance(start, int) or not isinstance(end, int) or start < 0 or end <= start:
             continue
         quote = str(item.get("snippet") or item.get("quote") or "").strip()
         if not quote:
