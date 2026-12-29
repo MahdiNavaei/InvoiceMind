@@ -100,3 +100,8 @@ The browser exposed that a Reviewer could not list runs because the old page dep
 ### Browser journey: review selector
 
 CI run #116 passed production build and the inbox listing flow, then the browser script failed because the generic Field label matched two controls. The script now targets the review field by its unique accessible control id; the visible label remains in the UI.
+
+
+### Browser journey: asynchronous source readiness
+
+CI run #117 completed the production build and intake/inbox checks, then timed out because the detail page rendered before background extraction had written source artifacts. The browser flow now reloads the actual detail route while the background run completes, then asserts the source text is present before attempting a correction. No screenshot was produced in #117.

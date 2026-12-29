@@ -106,7 +106,15 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.getByRole("link", { name: runId }).waitFor({ timeout: 8000 });
     await reviewerPage.goto(baseUrl + detailPath);
     await reviewerPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor({ timeout: 15000 });
-    await reviewerPage.getByLabel("OCR source text").getByText("Vendor: Example Supply").waitFor();
+    const sourceView = reviewerPage.getByLabel("OCR source text");
+    let sourceReady = false;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      if ((await sourceView.innerText()).includes("Vendor: Example Supply")) { sourceReady = true; break; }
+      await reviewerPage.waitForTimeout(250);
+      await reviewerPage.reload();
+      await reviewerPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor();
+    }
+    assert.ok(sourceReady, "Run source should appear after asynchronous processing");
 
     await reviewerPage.locator("#review-field").selectOption("vendor_name");
     await reviewerPage.getByLabel("Corrected value").fill("Example Supply");
