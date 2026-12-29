@@ -157,7 +157,6 @@ def reconcile_invoice(invoice: dict, po: Any, receipt: Any) -> dict:
         if monetary["total"] != monetary["subtotal"] - monetary["discount"] + monetary["tax"]:
             result["status"], result["issues"] = "MISMATCH", ["invoice_document_amount_arithmetic_mismatch"]
             return result
-        return result
     if receipt.purchase_order_reference != po.reference:
         result["status"], result["issues"] = "MISMATCH", ["purchase_order_reference_mismatch"]
         return result
