@@ -18,7 +18,9 @@ export default async function RunsPage({ params }: { params: Promise<{ lang: str
     timestamp: run.created_at,
     reviewDecision: run.review_decision ?? null,
     reasonCodes: [],
-    errorCode: run.error_code ?? null
+    errorCode: run.error_code ?? null,
+    duplicateStatus: run.duplicate_status ?? "INSUFFICIENT_DATA",
+    duplicateCandidateCount: run.duplicate_candidate_count ?? 0
   }));
   const apiConnected = Boolean(inbox);
 
