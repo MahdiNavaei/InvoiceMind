@@ -14,6 +14,23 @@ export type MetricsSnapshot = {
   queue_depth: number;
 };
 
+export type DuplicateCandidate = {
+  run_id: string;
+  document_id: string;
+  match_types: string[];
+  reason_codes: string[];
+  comparisons: Record<string, { status: string; current: string | null; candidate: string | null }>;
+};
+export type DuplicateSignal = {
+  run_id?: string;
+  status: "POTENTIAL_MATCH" | "NO_MATCH" | "INSUFFICIENT_DATA" | "COMPARISON_LIMITED";
+  candidates: DuplicateCandidate[];
+  candidate_count: number;
+  analysis_fingerprint: string;
+  comparison_limited: boolean;
+  criteria: string[];
+};
+
 export type RunStage = {
   stage_name: string;
   status: string;
@@ -163,10 +180,14 @@ export async function fetchCurrentUser(): Promise<SessionUser | null> {
   return requestJson<SessionUser>("/v1/auth/me", undefined, { auth: true });
 }
 
-export type RunInboxPayload = { items: Array<{ run_id: string; document_id: string; status: string; review_decision?: string | null; error_code?: string | null; created_at: string }>; total: number };
+export type RunInboxPayload = { items: Array<{ run_id: string; document_id: string; status: string; review_decision?: string | null; error_code?: string | null; created_at: string; duplicate_status?: DuplicateSignal["status"]; duplicate_candidate_count?: number }>; total: number };
 
 export async function fetchRuns(limit = 100): Promise<RunInboxPayload | null> {
   return requestJson<RunInboxPayload>(`/v1/runs?limit=${Math.min(Math.max(limit, 1), 500)}`, undefined, { auth: true });
+}
+
+export async function fetchRunDuplicates(runId: string): Promise<DuplicateSignal | null> {
+  return requestJson<DuplicateSignal & { run_id: string }>(`/v1/runs/${encodeURIComponent(runId)}/duplicates`, undefined, { auth: true });
 }
 
 export async function fetchRun(runId: string): Promise<RunPayload | null> {
