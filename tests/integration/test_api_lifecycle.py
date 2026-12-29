@@ -23,7 +23,7 @@ from app.config import settings
 import app.orchestrator as orchestrator
 
 
-client = TestClient(create_app())
+object.__setattr__(settings, "bootstrap_users_json", os.environ["INVOICEMIND_BOOTSTRAP_USERS_JSON"])\nclient = TestClient(create_app())
 
 
 def auth_header(username: str = "admin", password: str = "Test-admin-password-2026") -> dict:
