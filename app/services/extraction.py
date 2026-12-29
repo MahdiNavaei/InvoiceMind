@@ -120,6 +120,7 @@ def run_structured_extraction(
                 pages=pages,
                 timeout_seconds=settings.model_timeout_seconds,
                 max_input_chars=settings.max_model_input_chars,
+                max_response_bytes=settings.max_model_response_bytes,
             )
             result, evidence_issues = _validate_model_result(raw_result, pages)
         except LocalInferenceError as exc:
