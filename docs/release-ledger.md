@@ -48,3 +48,8 @@ Add persistent reviewer workflow end-to-end tests (evidence correction, stale re
 - Regression coverage includes false evidence for money/vendor/currency, critical approval evidence and amount arithmetic, and synthetic PDF correction → stale revision rejection → approval → export → later correction invalidating export → rejection.
 - Verification is pending GitHub Actions for the resulting commit. Prior CI at \`ca120c4\` failed (4 backend tests and frontend TypeScript syntax); no pass is claimed here.
 - Further gates remain: tenant-scoped audit proof, concurrent correction/approval race, frontend browser journey/screenshots and mobile/RTL visual review. Persian OCR and live inference remain unverified.
+
+
+### Follow-up from CI run #107
+
+The frontend job passed at commit \`67a3c92a529df2abcdbb00facb15db22c61fb6bb\` (TypeScript and 2 frontend tests). Backend was \`66 passed, 2 failed\`: the Farsi currency label parser did not allow the phrase between label and colon, and the approval flow revealed that the synthetic fixture did not explicitly correct every critical field before approval. Both are corrected in the next commit; CI is pending and must be checked before considering this package verified.

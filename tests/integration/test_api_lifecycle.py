@@ -298,10 +298,21 @@ def test_synthetic_pdf_review_correction_approval_and_export_revision_gate():
     assert source.status_code == 200
     assert "Total: 125.50 USD" in source.json()["pages"][0]["text"]
 
-    quote = "Vendor: Example Supply"
+    page_text = source.json()["pages"][0]["text"]
+    corrections = {}
+    for field_name, value, quote in [
+        ("vendor_name", "Example Supply", "Vendor: Example Supply"),
+        ("invoice_no", "EX-100", "Invoice No: EX-100"),
+        ("invoice_date", "2026-03-14", "Invoice Date: 2026-03-14"),
+        ("total", "125.50", "Total: 125.50 USD"),
+        ("currency", "USD", "Total: 125.50 USD"),
+        ("currency_unit", "USD", "Total: 125.50 USD"),
+    ]:
+        start = page_text.index(quote)
+        corrections[field_name] = {"value": value, "page": 1, "quote": quote, "start": start, "end": start + len(quote)}
     corrected = client.post(f"/v1/runs/{run_id}/review", headers=reviewer, json={
-        "action":"CORRECT", "reason":"Confirm vendor against source", "expected_revision":0,
-        "corrections":{"vendor_name":{"value":"Example Supply","page":1,"quote":quote,"start":source.json()["pages"][0]["text"].index(quote),"end":source.json()["pages"][0]["text"].index(quote)+len(quote)}}
+        "action":"CORRECT", "reason":"Confirm critical fields against source", "expected_revision":0,
+        "corrections": corrections
     })
     assert corrected.status_code == 200
     assert corrected.json()["revision"] == 1

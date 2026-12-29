@@ -305,7 +305,7 @@ def _correction_supported(field_name: str, value: str, quote: str) -> bool:
     if field_name in {"currency", "currency_unit"}:
         labelled = _labelled_value(
             normalized_quote,
-            r"currency|currency\s*unit|amount|total|grand\s*total|amount\s*due|مبلغ|جمع|واحد\s*پول|ارز",
+            r"currency|currency\s*unit|amount|total|grand\s*total|amount\s*due|مبلغ(?:\s+(?:کل|نهایی))?|جمع(?:\s+(?:کل|نهایی))?|واحد\s*پول|ارز",
         )
         if labelled is None:
             return False
