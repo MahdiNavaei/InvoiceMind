@@ -121,6 +121,7 @@ async function screenshot(page, name, width, height, expectedDir) {
         "Invoice Date: 2026-03-14",
         "Item: Widget A | Quantity: 10 | Unit Price: 10.00 | Amount: 100.00",
         "Subtotal: 100.00 USD",
+        "Discount: 0.00 USD",
         "Tax: 25.50 USD",
         "Total: 125.50 USD",
       ]),
