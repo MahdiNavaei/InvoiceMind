@@ -141,3 +141,6 @@ CI run #123 built the production frontend and passed backend tests, frontend typ
 ### Approval/export journey and mobile overflow
 
 CI #125 reached and passed the real synthetic PDF correction flow, stale revision conflict, separate approver approval, approved export, post-approval correction invalidation, and preceding security/session checks. It then found a 3,251 px document width on the 390 px review-detail screenshot. Responsive single-column grid tracks and long code wrapping were tightened in the next change. CI must rerun to verify mobile and Persian layouts; no screenshots are considered accepted until the complete browser job passes. Exact concurrent reviewer race, keyboard coverage beyond the login path, and contrast audit remain open.
+
+
+CI #127 confirmed the responsive layout no longer overflows at the mobile review screenshot and reached the cross-tenant proxy check. That assertion used a tenant-B Viewer, whose lack of review-list permission correctly returned 403 before tenant lookup could be demonstrated. The disposable tenant-B account is now a Reviewer so the same endpoint exercises the tenant boundary and can assert the backend's 404. Re-run remains pending.
