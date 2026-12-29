@@ -235,3 +235,100 @@ def test_passwords_are_stored_as_hashes():
         assert "Test-admin-password-2026" not in admin.password_hash
     finally:
         db.close()
+
+
+def _synthetic_text_pdf(lines: list[str]) -> bytes:
+    import zlib
+    text_ops = ["BT /F1 11 Tf 72 740 Td"]
+    for index, line in enumerate(lines):
+        if index:
+            text_ops.append("0 -18 Td")
+        escaped = line.replace("\\\\", "\\\\\\\\").replace("(", "\\\\(").replace(")", "\\\\)")
+        text_ops.append(f"({escaped}) Tj")
+    text_ops.append("ET")
+    stream = " ".join(text_ops).encode("latin-1")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\\nstream\\n" + stream + b"\\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    pdf = bytearray(b"%PDF-1.4\\n")
+    offsets = [0]
+    for index, obj in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf.extend(f"{index} 0 obj\\n".encode() + obj + b"\\nendobj\\n")
+    xref = len(pdf)
+    pdf.extend(f"xref\\n0 {len(offsets)}\\n0000000000 65535 f \\n".encode())
+    for offset in offsets[1:]:
+        pdf.extend(f"{offset:010d} 00000 n \\n".encode())
+    pdf.extend(f"trailer\\n<< /Size {len(offsets)} /Root 1 0 R >>\\nstartxref\\n{xref}\\n%%EOF\\n".encode())
+    return bytes(pdf)
+
+
+def test_synthetic_pdf_review_correction_approval_and_export_revision_gate():
+    reviewer = auth_header("reviewer", "Test-reviewer-password-2026")
+    approver = auth_header("approver", "Test-approver-password-2026")
+    lines = [
+        "Vendor: Example Supply",
+        "Invoice No: EX-100",
+        "Invoice Date: 2026-03-14",
+        "Subtotal: 100.00 USD",
+        "Tax: 25.50 USD",
+        "Total: 125.50 USD",
+    ]
+    upload = client.post("/v1/documents", content=_synthetic_text_pdf(lines), headers={
+        **reviewer, "Content-Type": "application/octet-stream", "X-Filename": "synthetic-review.pdf", "X-Content-Type": "application/pdf"})
+    assert upload.status_code == 200
+    run_response = client.post(f"/v1/documents/{upload.json()['id']}/runs", headers=reviewer)
+    assert run_response.status_code == 200
+    run_id = run_response.json()["run_id"]
+
+    deadline = time.time() + 8
+    run = None
+    while time.time() < deadline:
+        response = client.get(f"/v1/runs/{run_id}", headers=reviewer)
+        assert response.status_code == 200
+        run = response.json()
+        if run["status"] in {"SUCCESS", "WARN", "NEEDS_REVIEW", "FAILED", "CANCELLED"}:
+            break
+        time.sleep(0.1)
+    assert run and run["status"] in {"SUCCESS", "WARN", "NEEDS_REVIEW"}
+    source = client.get(f"/v1/runs/{run_id}/source", headers=reviewer)
+    assert source.status_code == 200
+    assert "Total: 125.50 USD" in source.json()["pages"][0]["text"]
+
+    quote = "Vendor: Example Supply"
+    corrected = client.post(f"/v1/runs/{run_id}/review", headers=reviewer, json={
+        "action":"CORRECT", "reason":"Confirm vendor against source", "expected_revision":0,
+        "corrections":{"vendor_name":{"value":"Example Supply","page":1,"quote":quote,"start":source.json()["pages"][0]["text"].index(quote),"end":source.json()["pages"][0]["text"].index(quote)+len(quote)}}
+    })
+    assert corrected.status_code == 200
+    assert corrected.json()["revision"] == 1
+
+    stale = client.post(f"/v1/runs/{run_id}/review", headers=approver, json={
+        "action":"APPROVE", "reason":"Stale approval", "expected_revision":0})
+    assert stale.status_code == 409
+
+    approved = client.post(f"/v1/runs/{run_id}/review", headers=approver, json={
+        "action":"APPROVE", "reason":"Evidence and totals checked", "expected_revision":1})
+    assert approved.status_code == 200
+    assert approved.json()["action"] == "APPROVED"
+    assert client.get(f"/v1/runs/{run_id}/export", headers=approver).status_code == 200
+
+    total_quote = "Total: 125.50 USD"
+    page_text = source.json()["pages"][0]["text"]
+    after_approval = client.post(f"/v1/runs/{run_id}/review", headers=reviewer, json={
+        "action":"CORRECT", "reason":"Recheck total after approval", "expected_revision":2,
+        "corrections":{"total":{"value":"125.50","page":1,"quote":total_quote,"start":page_text.index(total_quote),"end":page_text.index(total_quote)+len(total_quote)}}
+    })
+    assert after_approval.status_code == 200
+    assert after_approval.json()["action"] == "CORRECTED"
+    assert client.get(f"/v1/runs/{run_id}/export", headers=approver).status_code == 409
+
+    rejected = client.post(f"/v1/runs/{run_id}/review", headers=approver, json={
+        "action":"REJECT", "reason":"Document needs replacement", "expected_revision":3})
+    assert rejected.status_code == 200
+    assert rejected.json()["action"] == "REJECTED"
+    assert client.get(f"/v1/runs/{run_id}/export", headers=approver).status_code == 409
