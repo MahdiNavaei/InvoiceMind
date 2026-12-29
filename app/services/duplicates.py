@@ -136,12 +136,12 @@ def build_duplicate_signal(
     identity_ready = bool(target_keys["vendor_name"] and target_keys["invoice_no"])
     if candidates:
         state = "POTENTIAL_MATCH"
+    elif not identity_ready and not target_hash:
+        state = "INSUFFICIENT_DATA"
     elif comparison_limited:
         state = "COMPARISON_LIMITED"
-    elif identity_ready or target_hash:
-        state = "NO_MATCH"
     else:
-        state = "INSUFFICIENT_DATA"
+        state = "NO_MATCH"
     return {
         "status": state,
         "candidates": candidates,
