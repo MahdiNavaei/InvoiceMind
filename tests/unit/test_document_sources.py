@@ -63,7 +63,7 @@ def test_image_ocr_returns_configured_language_confidence_and_regions(monkeypatc
         return struct.pack(">I", len(data)) + payload + struct.pack(">I", zlib.crc32(payload) & 0xFFFFFFFF)
     image_data = b"".join(b"\x00" + b"\xff\xff\xff" * 80 for _ in range(40))
     png = (
-        b"\x89PNG\\r\\n\x1a\\n"
+        b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", struct.pack(">IIBBBBB", 80, 40, 8, 2, 0, 0, 0))
         + chunk(b"IDAT", zlib.compress(image_data))
         + chunk(b"IEND", b"")
