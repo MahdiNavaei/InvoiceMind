@@ -67,6 +67,7 @@ def test_export_api_rejects_review_required_run(monkeypatch):
             "run-1",
             db=object(),
             user={"tenant_id": "tenant-1", "username": "reviewer", "roles": ["Approver"]},
+            accept_language=None,
         )
 
     assert exc.value.status_code == 409
