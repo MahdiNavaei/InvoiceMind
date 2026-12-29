@@ -3,8 +3,9 @@ import Link from "next/link";
 import { EmptyBlock } from "@/components/empty-block";
 import { RunActions } from "@/components/run-actions";
 import { RunCompareForm } from "@/components/run-compare-form";
+import { RunReviewPanel } from "@/components/run-review-panel";
 import { StatusBlock } from "@/components/status-block";
-import { fetchDocument, fetchRun, fetchRunExport } from "@/lib/api";
+import { fetchCurrentUser, fetchDocument, fetchReviewHistory, fetchRun, fetchRunExport, fetchRunSource } from "@/lib/api";
 import { Lang, getDict } from "@/lib/i18n";
 
 export default async function RunDetailPage({
@@ -17,7 +18,13 @@ export default async function RunDetailPage({
   const isFa = safeLang === "fa";
   const d = getDict(safeLang);
   const run = await fetchRun(runId);
-  const [runExport, document] = await Promise.all([fetchRunExport(runId), run ? fetchDocument(run.document_id) : Promise.resolve(null)]);
+  const [runExport, document, source, history, session] = await Promise.all([
+    fetchRunExport(runId),
+    run ? fetchDocument(run.document_id) : Promise.resolve(null),
+    run ? fetchRunSource(runId) : Promise.resolve(null),
+    run ? fetchReviewHistory(runId) : Promise.resolve(null),
+    fetchCurrentUser()
+  ]);
 
   const result = run?.result ?? {};
   const issues = run?.validation_issues ?? [];
@@ -160,6 +167,15 @@ export default async function RunDetailPage({
           )}
         </section>
       </div>
+
+      <RunReviewPanel
+        lang={safeLang}
+        runId={runId}
+        result={result}
+        pages={source?.pages ?? null}
+        history={history}
+        roles={session?.roles ?? []}
+      />
 
       <div className="grid-3">
         <RunActions lang={safeLang} runId={runId} />
