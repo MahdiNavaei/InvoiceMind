@@ -3,9 +3,16 @@ import Link from "next/link";
 import { EmptyBlock } from "@/components/empty-block";
 import { RunActions } from "@/components/run-actions";
 import { RunCompareForm } from "@/components/run-compare-form";
+import { RunReviewPanel } from "@/components/run-review-panel";
 import { StatusBlock } from "@/components/status-block";
-import { fetchDocument, fetchRun, fetchRunExport } from "@/lib/api";
+import { fetchCurrentUser, fetchDocument, fetchReviewHistory, fetchRun, fetchRunDuplicates, fetchRunExport, fetchRunSource } from "@/lib/api";
 import { Lang, getDict } from "@/lib/i18n";
+
+function displayCell(value: unknown): string {
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (value === null || value === undefined) return "-";
+  return JSON.stringify(value) ?? "-";
+}
 
 export default async function RunDetailPage({
   params
@@ -17,7 +24,14 @@ export default async function RunDetailPage({
   const isFa = safeLang === "fa";
   const d = getDict(safeLang);
   const run = await fetchRun(runId);
-  const [runExport, document] = await Promise.all([fetchRunExport(runId), run ? fetchDocument(run.document_id) : Promise.resolve(null)]);
+  const [runExport, document, source, history, session, duplicateSignal] = await Promise.all([
+    fetchRunExport(runId),
+    run ? fetchDocument(run.document_id) : Promise.resolve(null),
+    run ? fetchRunSource(runId) : Promise.resolve(null),
+    run ? fetchReviewHistory(runId) : Promise.resolve(null),
+    fetchCurrentUser(),
+    fetchRunDuplicates(runId)
+  ]);
 
   const result = run?.result ?? {};
   const issues = run?.validation_issues ?? [];
@@ -116,9 +130,9 @@ export default async function RunDetailPage({
               </span>
             </div>
             <div className="info-item">
-              <strong>{isFa ? "مسیردهی مدل" : "Model Route"}</strong>
+              <strong>{isFa ? "مسیر پردازش" : "Processing Route"}</strong>
               <span>
-                {run.model_name ?? "-"} / {run.route_name ?? "-"}
+                {run.model_name === "not_invoked" ? (isFa ? "مدل فراخوانی نشد" : "Model not invoked") : (run.model_name ?? "-")} / {run.route_name ?? "-"}
               </span>
             </div>
           </div>
@@ -139,7 +153,7 @@ export default async function RunDetailPage({
           ) : (
             <div className="info-list">
               <div className="info-item">
-                <strong>{isFa ? "Ingestion Status" : "Ingestion Status"}</strong>
+                <strong>{isFa ? "وضعیت دریافت" : "Ingestion Status"}</strong>
                 <span className={document.ingestion_status === "ACCEPTED" ? "badge ok" : "badge warn"}>{document.ingestion_status}</span>
               </div>
               <div className="info-item">
@@ -161,11 +175,21 @@ export default async function RunDetailPage({
         </section>
       </div>
 
+      <RunReviewPanel
+        lang={safeLang}
+        runId={runId}
+        result={result}
+        pages={source?.pages ?? null}
+        history={history}
+        roles={session?.roles ?? []}
+        duplicateSignal={duplicateSignal}
+      />
+
       <div className="grid-3">
         <RunActions lang={safeLang} runId={runId} />
         <RunCompareForm lang={safeLang} runId={runId} />
         <section className="card">
-          <h3>{isFa ? "وضعیت خروجی Export" : "Export Output Status"}</h3>
+          <h3>{isFa ? "وضعیت خروجی" : "Export Eligibility"}</h3>
           {runExport ? (
             <>
               <p>
@@ -173,18 +197,18 @@ export default async function RunDetailPage({
               </p>
               <p className="muted">
                 {isFa
-                  ? "خروجی export برای این اجرا در دسترس است."
-                  : "Export payload is available for this run."}
+                  ? "نسخهٔ تأییدشدهٔ فعلی برای دریافت خروجی آماده است."
+                  : "The current explicitly approved snapshot is available for export."}
               </p>
             </>
           ) : (
             <StatusBlock
               tone="warning"
-              title={isFa ? "Export هنوز آماده نیست" : "Export is not ready yet"}
+              title={isFa ? "خروجی هنوز مجاز نیست" : "Approved export is not available"}
               description={
                 isFa
-                  ? "این endpoint فقط برای اجراهای نهایی (SUCCESS/WARN/NEEDS_REVIEW) پاسخ می‌دهد."
-                  : "This endpoint responds only for finalized runs (SUCCESS/WARN/NEEDS_REVIEW)."
+                  ? "خروجی فقط پس از تأیید صریح آخرین نسخه و تعیین تکلیف موارد تکراری قابل دریافت است."
+                  : "Export requires explicit approval of the latest revision and a current duplicate disposition when a match or comparison limit exists."
               }
             />
           )}
@@ -193,7 +217,7 @@ export default async function RunDetailPage({
 
       <div className="grid-2">
         <section className="card">
-          <h3>{isFa ? "Decision Log" : "Decision Log"}</h3>
+          <h3>{isFa ? "گزارش تصمیم" : "Decision Log"}</h3>
           {!run.decision_log ? (
             <EmptyBlock
               title={isFa ? "Decision log ثبت نشده" : "No decision log recorded"}
@@ -211,7 +235,7 @@ export default async function RunDetailPage({
                   <code>{decisionInputHash}</code>
                 </div>
               </div>
-              <h4 style={{ marginBottom: 8 }}>{isFa ? "نسخه‌ها" : "Versions"}</h4>
+              <h4 style={{ marginBottom: 8 }}>{isFa ? "فرادادهٔ پیکربندی (اثبات فراخوانی نیست)" : "Configured Metadata (not proof of invocation)"}</h4>
               <div className="table-wrap">
                 <table className="table">
                   <thead>
@@ -224,14 +248,14 @@ export default async function RunDetailPage({
                     {Object.entries(decisionVersions).map(([key, value]) => (
                       <tr key={key}>
                         <td>{key}</td>
-                        <td>{value}</td>
+                        <td>{displayCell(value)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
 
-              <h4 style={{ margin: "14px 0 8px" }}>{isFa ? "Thresholds" : "Thresholds"}</h4>
+              <h4 style={{ margin: "14px 0 8px" }}>{isFa ? "آستانه‌ها" : "Thresholds"}</h4>
               <div className="table-wrap">
                 <table className="table">
                   <thead>
@@ -244,7 +268,7 @@ export default async function RunDetailPage({
                     {Object.entries(decisionThresholds).map(([key, value]) => (
                       <tr key={key}>
                         <td>{key}</td>
-                        <td>{value}</td>
+                        <td>{displayCell(value)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -290,9 +314,9 @@ export default async function RunDetailPage({
             </div>
           )}
 
-          <h4 style={{ margin: "14px 0 8px" }}>{isFa ? "Validation Issues" : "Validation Issues"}</h4>
+          <h4 style={{ margin: "14px 0 8px" }}>{isFa ? "موارد اعتبارسنجی" : "Validation Issues"}</h4>
           {issues.length === 0 ? (
-            <p className="muted">{isFa ? "Issue ثبت نشده." : "No validation issue recorded."}</p>
+            <p className="muted">{isFa ? "موردی ثبت نشده است." : "No validation issue recorded."}</p>
           ) : (
             <ul>
               {issues.map((issue, idx) => (

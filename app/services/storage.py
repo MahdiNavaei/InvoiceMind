@@ -51,3 +51,15 @@ def save_run_output(run_id: str, name: str, payload: bytes) -> str:
     out_path = out_dir / name
     out_path.write_bytes(payload)
     return str(out_path)
+
+
+def load_run_artifact(run_id: str, name: str) -> bytes | None:
+    root = (Path(settings.storage_root) / "runs" / run_id / "artifacts").resolve()
+    target = (root / name).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return None
+    if not target.is_file():
+        return None
+    return target.read_bytes()

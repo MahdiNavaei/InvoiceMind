@@ -7,14 +7,89 @@ from pydantic import BaseModel, Field
 
 
 class TokenRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=256)
 
 
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     message: str
+
+
+class UserCreateRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=128)
+    password: str = Field(min_length=12, max_length=256)
+    roles: list[str] = Field(min_length=1)
+
+
+class UserOut(BaseModel):
+    username: str
+    tenant_id: str
+    roles: list[str]
+
+
+class LogoutResponse(BaseModel):
+    revoked: bool
+
+
+class ReviewFieldCorrection(BaseModel):
+    value: str | None
+    page: int = Field(ge=1)
+    quote: str = Field(min_length=1, max_length=1000)
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+
+
+_RECONCILIATION_DECIMAL = r"^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$"
+
+
+class ReconciliationLine(BaseModel):
+    line_number: int = Field(ge=1, le=10000)
+    description: str = Field(min_length=1, max_length=300)
+    quantity: str = Field(min_length=1, max_length=48, pattern=_RECONCILIATION_DECIMAL)
+    unit_price: str = Field(min_length=1, max_length=48, pattern=_RECONCILIATION_DECIMAL)
+    amount: str = Field(min_length=1, max_length=48, pattern=_RECONCILIATION_DECIMAL)
+
+
+class PurchaseOrderInput(BaseModel):
+    reference: str = Field(min_length=1, max_length=128)
+    currency: str = Field(min_length=1, max_length=8)
+    currency_unit: str = Field(min_length=1, max_length=12)
+    lines: list[ReconciliationLine] = Field(max_length=100)
+
+
+class GoodsReceiptLine(BaseModel):
+    purchase_order_line_number: int = Field(ge=1, le=10000)
+    received_quantity: str = Field(min_length=1, max_length=48, pattern=_RECONCILIATION_DECIMAL)
+
+
+class GoodsReceiptInput(BaseModel):
+    reference: str = Field(min_length=1, max_length=128)
+    purchase_order_reference: str = Field(min_length=1, max_length=128)
+    lines: list[GoodsReceiptLine] = Field(max_length=100)
+
+
+class ReconciliationInput(BaseModel):
+    purchase_order: PurchaseOrderInput | None = None
+    goods_receipt: GoodsReceiptInput | None = None
+
+
+class ReviewRequest(BaseModel):
+    action: str
+    reason: str = Field(min_length=3, max_length=1000)
+    expected_revision: int = Field(ge=0)
+    corrections: dict[str, ReviewFieldCorrection] = Field(default_factory=dict)
+    reconciliation: ReconciliationInput | None = None
+
+
+class ReviewRevisionOut(BaseModel):
+    revision: int
+    action: str
+    actor: str
+    reason: str
+    result: dict[str, Any]
+    created_at: datetime
 
 
 class DocumentOut(BaseModel):

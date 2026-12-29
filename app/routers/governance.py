@@ -18,7 +18,7 @@ router = APIRouter(prefix="/v1", tags=["governance"])
 
 
 @router.get("/audit/verify", response_model=AuditChainVerifyResponse)
-def audit_verify(user: dict = Depends(require_roles("Admin", "Auditor"))):
+def audit_verify(user: dict = Depends(require_roles("Admin"))):
     return AuditChainVerifyResponse(**verify_audit_chain())
 
 
@@ -29,7 +29,7 @@ def audit_events(
     run_id: str | None = Query(default=None),
     user: dict = Depends(require_roles("Admin", "Auditor")),
 ):
-    return {"items": read_audit_events(limit=limit, event_type=event_type, run_id=run_id)}
+    return {"items": read_audit_events(limit=limit, event_type=event_type, run_id=run_id, tenant_id=user["tenant_id"])}
 
 
 @router.get("/governance/runtime-versions")

@@ -3,6 +3,7 @@ import { ReactNode } from "react";
 
 import { Lang, getDict } from "@/lib/i18n";
 import { NavLink } from "@/components/nav-link";
+import { LogoutButton } from "@/components/logout-button";
 
 type Props = {
   lang: Lang;
@@ -19,9 +20,7 @@ export function AppShell({ lang, children }: Props) {
           <p className="eyebrow">{isFa ? "پلتفرم تحلیل فاکتور" : "Invoice Intelligence Platform"}</p>
           <div className="brand">{d.appName}</div>
           <p className="brand-note">
-            {isFa
-              ? "مرکز عملیات دوزبانه برای پردازش، بازبینی، قرنطینه و حاکمیت"
-              : "Bilingual operations cockpit for processing, quarantine, review, and governance"}
+            {isFa ? "پردازش و بازبینی هوشمند فاکتور" : "Intelligent Invoice Processing & Review"}
           </p>
         </div>
 
@@ -49,7 +48,7 @@ export function AppShell({ lang, children }: Props) {
           <NavLink
             href={`/${lang}/governance`}
             label={d.governance}
-            subtitle={isFa ? "Audit trail، ریسک تغییر و ظرفیت" : "Audit trail, change risk, and capacity"}
+            subtitle={isFa ? "ردیابی ممیزی، ریسک تغییر و ظرفیت" : "Audit trail, change risk, and capacity"}
           />
           <NavLink
             href={`/${lang}/settings`}
@@ -68,6 +67,9 @@ export function AppShell({ lang, children }: Props) {
               فارسی
             </Link>
           </div>
+          <div style={{ marginTop: 12 }}>
+            <LogoutButton label={isFa ? "خروج امن" : "Sign out"} />
+          </div>
         </div>
       </aside>
 
@@ -76,7 +78,7 @@ export function AppShell({ lang, children }: Props) {
           <div>
             <p className="eyebrow">{isFa ? "مرکز فرمان" : "Command Center"}</p>
             <h2 className="topbar-title">
-              {isFa ? "کنترل کامل جریان اسناد InvoiceMind" : "Full control over InvoiceMind document flow"}
+              {isFa ? "مدیریت جریان اسناد دبیران" : "Dibiran document operations"}
             </h2>
           </div>
           <div className="topbar-actions">

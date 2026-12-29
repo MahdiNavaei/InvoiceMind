@@ -66,12 +66,23 @@ def append_audit_event(event_type: str, *, run_id: str | None = None, payload: d
         return event_hash
 
 
-def read_audit_events(*, limit: int = 100, event_type: str | None = None, run_id: str | None = None) -> list[dict[str, Any]]:
+def read_audit_events(
+    *,
+    limit: int = 100,
+    event_type: str | None = None,
+    run_id: str | None = None,
+    tenant_id: str | None = None,
+) -> list[dict[str, Any]]:
     events = _read_events(_log_path())
     if event_type:
         events = [event for event in events if str(event.get("event_type")) == event_type]
     if run_id:
         events = [event for event in events if str(event.get("run_id")) == run_id]
+    if tenant_id:
+        events = [
+            event for event in events
+            if str((event.get("payload") or {}).get("tenant_id") or "") == tenant_id
+        ]
     if limit <= 0:
         return events
     return events[-limit:]

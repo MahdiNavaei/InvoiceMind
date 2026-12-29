@@ -17,6 +17,7 @@ from app.repositories import count_runs_by_status, get_document, get_run, update
 from app.services.extraction import (
     OCRResult,
     StructuredExtractionResult,
+    ExtractionUnavailable,
     run_ocr,
     run_structured_extraction,
     to_json_bytes,
@@ -307,6 +308,12 @@ def _stage_preprocess(run_id: str, doc) -> dict[str, Any]:
 
 def _stage_ocr(run_id: str, doc, context: dict[str, Any]) -> dict[str, Any]:
     ocr = run_ocr(doc.storage_path, doc.filename)
+    if ocr.provider == "unavailable" or not ocr.text.strip():
+        raise StageExecutionError(
+            "OCR_UNAVAILABLE",
+            retryable=False,
+            detail="No OCR provider produced source text",
+        )
     context["ocr"] = ocr
     try:
         save_run_artifact(run_id, "ocr_text.txt", ocr.text.encode("utf-8"))
@@ -327,7 +334,10 @@ def _stage_extract(doc, context: dict[str, Any]) -> dict[str, Any]:
             language=doc.language,
             file_path=doc.storage_path,
             ocr_confidence=ocr.confidence,
+            source_pages=ocr.details.get("pages"),
         )
+    except ExtractionUnavailable as exc:
+        raise StageExecutionError("EXTRACTION_UNAVAILABLE", retryable=False, detail=str(exc)) from exc
     except MemoryError as exc:
         raise StageExecutionError("MODEL_OOM", retryable=True, detail=str(exc)) from exc
     context["extraction"] = extracted
@@ -350,6 +360,13 @@ def _stage_validate(context: dict[str, Any]) -> dict[str, Any]:
         extraction_confidence=extracted.confidence,
         ocr_confidence=ocr.confidence,
     )
+    if ocr.details.get("degraded"):
+        issues.append({
+            "code": "OCR_LANGUAGE_DEGRADED",
+            "severity": "error",
+            "detail": "One or more configured OCR language packs were unavailable",
+            "missing_languages": ocr.details.get("missing_languages", []),
+        })
     decision_log = evaluate_review_decision(
         result=extracted.result,
         issues=issues,
@@ -409,21 +426,7 @@ def _stage_persist(run_id: str, context: dict[str, Any]) -> dict[str, Any]:
 
 
 def _stage_export(run_id: str, context: dict[str, Any]) -> dict[str, Any]:
-    quality_status = context.get("quality_status", "SUCCESS")
-    reason_codes = context.get("quality_reasons") or []
-    review_decision = context.get("review_decision", "AUTO_APPROVED")
-    export_summary = {
-        "run_id": run_id,
-        "quality_status": quality_status,
-        "review_decision": review_decision,
-        "quality_reason_codes": reason_codes,
-        "exported_at_unix": int(time.time()),
-    }
-    try:
-        save_run_artifact(run_id, "export_summary.json", to_json_bytes(export_summary))
-    except OSError as exc:
-        raise StageExecutionError("STORAGE_UNAVAILABLE", retryable=True, detail=str(exc)) from exc
-    return {"export_artifact": "export_summary.json"}
+    return {"export_artifact": None, "skipped": "EXPLICIT_REVIEW_APPROVAL_REQUIRED"}
 
 
 def _ensure_not_cancelled(db: Session, run, stage: str) -> None:

@@ -1,11 +1,11 @@
-# InvoiceMind Frontend
+# Dibiran Frontend
 
-Next.js App Router UI for `InvoiceMind` with bilingual UX (English / فارسی), run operations, quarantine workflows, and governance visibility.
+Next.js App Router UI for `Dibiran` with bilingual UX (English / فارسی), run operations, quarantine workflows, and governance visibility.
 
 ## Development
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -34,10 +34,7 @@ Copy-Item .env.local.example .env.local
 Required variable:
 - `INVOICEMIND_API_BASE_URL`
 
-Optional:
-- `INVOICEMIND_API_TOKEN`
-- `INVOICEMIND_API_USERNAME`
-- `INVOICEMIND_API_PASSWORD`
+Use the login form with a backend-created user. Do not put credentials in the frontend environment.
 
 ## Main routes
 

@@ -1,31 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
+import { sessionTokenFromRequest } from "@/lib/session-token";
+import { rejectCrossOriginMutation } from "@/lib/csrf";
 
 function apiBaseUrl(): string {
   return process.env.INVOICEMIND_API_BASE_URL || "http://localhost:8000";
 }
 
-async function getToken(): Promise<string | null> {
-  const staticToken = process.env.INVOICEMIND_API_TOKEN;
-  if (staticToken) return staticToken;
-
-  const username = process.env.INVOICEMIND_API_USERNAME || "admin";
-  const password = process.env.INVOICEMIND_API_PASSWORD || "admin123";
-  try {
-    const res = await fetch(`${apiBaseUrl()}/v1/auth/token`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Accept-Language": "en-US" },
-      body: JSON.stringify({ username, password }),
-      cache: "no-store"
-    });
-    if (!res.ok) return null;
-    const payload = (await res.json()) as { access_token?: string };
-    return payload.access_token || null;
-  } catch {
-    return null;
-  }
-}
-
 export async function POST(req: NextRequest) {
+  const csrf = rejectCrossOriginMutation(req);
+  if (csrf) return csrf;
+  const declaredLength = Number(req.headers.get("content-length"));
+  if (!Number.isFinite(declaredLength) || declaredLength > 26 * 1024 * 1024) {
+    return NextResponse.json({ error: "Upload body is missing a valid length or exceeds 25 MiB." }, { status: declaredLength > 0 ? 413 : 411 });
+  }
   const form = await req.formData();
   const file = form.get("file");
   const autoRun = String(form.get("auto_run") || "true") !== "false";
@@ -34,7 +21,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "file is required" }, { status: 400 });
   }
 
-  const token = await getToken();
+  if (file.size > 25 * 1024 * 1024) return NextResponse.json({ error: "File exceeds 25 MiB." }, { status: 413 });
+
+  const token = sessionTokenFromRequest(req);
   if (!token) {
     return NextResponse.json({ error: "cannot acquire backend token" }, { status: 500 });
   }

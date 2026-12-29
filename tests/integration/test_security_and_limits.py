@@ -41,7 +41,7 @@ def test_unauthorized_without_token():
 
 def test_forbidden_for_reader_on_create_run():
     reset_limiter()
-    admin_token = token_for("admin", "admin123")
+    admin_token = token_for("admin", "Test-admin-password-2026")
     sample = Path("tests/e2e/sample_invoice.png").read_bytes()
     up = client.post(
         "/v1/documents",
@@ -55,14 +55,14 @@ def test_forbidden_for_reader_on_create_run():
     )
     doc_id = up.json()["id"]
 
-    reader_token = token_for("reader", "reader123")
+    reader_token = token_for("reader", "Test-reader-password-2026")
     r = client.post(f"/v1/documents/{doc_id}/runs", headers={"Authorization": f"Bearer {reader_token}"})
     assert r.status_code == 403
 
 
 def test_rate_limit_hits():
     reset_limiter()
-    token = token_for("admin", "admin123")
+    token = token_for("admin", "Test-admin-password-2026")
     payload = Path("tests/e2e/sample_invoice.png").read_bytes()
     headers = {
         "Authorization": f"Bearer {token}",

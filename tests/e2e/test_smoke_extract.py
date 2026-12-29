@@ -15,7 +15,7 @@ def test_upload_and_extract_smoke():
 
     auth = requests.post(
         f"{API_URL}/v1/auth/token",
-        json={"username": "admin", "password": "admin123"},
+        json={"username": "admin", "password": "Test-admin-password-2026"},
         timeout=5,
     )
     assert auth.status_code == 200

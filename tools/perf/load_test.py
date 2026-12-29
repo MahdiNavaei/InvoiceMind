@@ -26,7 +26,11 @@ def _sample_payload() -> bytes:
 
 
 async def get_token(client: httpx.AsyncClient) -> str:
-    r = await client.post("/v1/auth/token", json={"username": "admin", "password": "admin123"})
+    username = os.getenv("INVOICEMIND_LOAD_USERNAME", "admin")
+    password = os.getenv("INVOICEMIND_LOAD_PASSWORD")
+    if not password:
+        raise RuntimeError("Set INVOICEMIND_LOAD_PASSWORD for the disposable load-test account")
+    r = await client.post("/v1/auth/token", json={"username": username, "password": password})
     r.raise_for_status()
     return r.json()["access_token"]
 
@@ -169,7 +173,7 @@ async def run_benchmark(*, scenario: str, requests: int, concurrency: int, timeo
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="InvoiceMind load test scenarios")
+    parser = argparse.ArgumentParser(description="Dibiran load test scenarios")
     parser.add_argument("--scenario", default=DEFAULT_SCENARIO, choices=["upload", "run_lifecycle", "replay_cancel"])
     parser.add_argument("--requests", type=int, default=DEFAULT_REQUESTS)
     parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY)

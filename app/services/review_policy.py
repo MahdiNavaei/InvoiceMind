@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -23,9 +24,10 @@ DEFAULT_METRICS_DEFINITIONS: dict[str, Any] = {
         {"name": "invoice_date", "type": "date", "required": True, "critical": True, "weight": 1.0, "evidence_required": True},
         {"name": "vendor_name", "type": "string", "required": True, "critical": True, "weight": 1.0, "evidence_required": True},
         {"name": "vendor_tax_id", "type": "string", "required": False, "critical": False, "weight": 0.5, "evidence_required": False},
-        {"name": "currency", "type": "string", "required": True, "critical": True, "weight": 1.0, "evidence_required": False},
-        {"name": "subtotal_amount", "type": "money", "required": True, "critical": False, "weight": 1.0, "evidence_required": False},
-        {"name": "tax_amount", "type": "money", "required": True, "critical": False, "weight": 1.0, "evidence_required": False},
+        {"name": "currency", "type": "string", "required": True, "critical": True, "weight": 1.0, "evidence_required": True},
+        {"name": "currency_unit", "type": "string", "required": True, "critical": True, "weight": 1.0, "evidence_required": True},
+        {"name": "subtotal_amount", "type": "money", "required": True, "critical": False, "weight": 1.0, "evidence_required": True},
+        {"name": "tax_amount", "type": "money", "required": True, "critical": False, "weight": 1.0, "evidence_required": True},
         {"name": "total_amount", "type": "money", "required": True, "critical": True, "weight": 1.2, "evidence_required": True},
         {"name": "due_date", "type": "date", "required": False, "critical": False, "weight": 0.5, "evidence_required": False},
         {"name": "payment_terms", "type": "string", "required": False, "critical": False, "weight": 0.4, "evidence_required": False},
@@ -39,6 +41,7 @@ FIELD_NAME_MAP = {
     "vendor_name": "vendor_name",
     "vendor_tax_id": "vendor_tax_id",
     "currency": "currency",
+    "currency_unit": "currency_unit",
     "subtotal_amount": "subtotal",
     "tax_amount": "tax",
     "total_amount": "total",
@@ -80,7 +83,9 @@ def evaluate_review_decision(
     quality_score: float | None,
 ) -> dict[str, Any]:
     metrics_def = load_metrics_definitions()
-    fields = metrics_def.get("fields", [])
+    fields = list(metrics_def.get("fields", []))
+    if not any(field.get("name") == "currency_unit" for field in fields):
+        fields.append({"name": "currency_unit", "type": "string", "required": True, "critical": True, "weight": 1.0, "evidence_required": True})
     thresholds = {
         "required_field_coverage_threshold": settings.required_field_coverage_threshold,
         "evidence_coverage_threshold": float(
@@ -130,7 +135,10 @@ def evaluate_review_decision(
         if not _is_value_valid(value, field_def.get("type")):
             critical_parse_fail.append(key)
 
-    critical_mismatch = [i for i in issues if i.get("code") in {"MISSING_REQUIRED_FIELDS", "TOTAL_MISMATCH"}]
+    critical_mismatch = [
+        issue for issue in issues
+        if issue.get("severity") == "error" or issue.get("code") in {"MISSING_REQUIRED_FIELDS", "TOTAL_MISMATCH"}
+    ]
     gate2_pass = not critical_parse_fail and not critical_mismatch
     gate_results["critical_fields"] = {
         "passed": gate2_pass,
@@ -147,11 +155,11 @@ def evaluate_review_decision(
     evidence_present = 0
     field_evidence = result.get("field_evidence") or {}
     for field_def in fields:
-        if not field_def.get("critical", False) or not field_def.get("evidence_required", False):
+        if not field_def.get("evidence_required", False):
             continue
         key = FIELD_NAME_MAP.get(field_def["name"], field_def["name"])
         evidence_required.append(key)
-        has_evidence = bool(field_evidence.get(key))
+        has_evidence = _evidence_supports_value(field_evidence.get(key), result.get(key))
         if has_evidence:
             evidence_present += 1
     evidence_coverage = (evidence_present / len(evidence_required)) if evidence_required else 1.0
@@ -234,6 +242,35 @@ def status_from_decision(*, decision: str, issues: list[dict[str, Any]]) -> str:
     return "SUCCESS"
 
 
+def _evidence_supports_value(evidence: Any, value: Any) -> bool:
+    if value is None or not isinstance(evidence, list):
+        return False
+    expected = str(value).strip()
+    if not expected:
+        return False
+    for item in evidence:
+        if not isinstance(item, dict) or not isinstance(item.get("page"), int) or item["page"] < 1:
+            continue
+        region = item.get("region")
+        if not isinstance(region, dict) or region.get("kind") != "text_span":
+            continue
+        start, end = region.get("start"), region.get("end")
+        if not isinstance(start, int) or not isinstance(end, int) or start < 0 or end <= start:
+            continue
+        quote = str(item.get("snippet") or item.get("quote") or "").strip()
+        if not quote:
+            continue
+        if expected.casefold() in quote.casefold():
+            return True
+        expected_number = _to_float(value)
+        if expected_number is not None:
+            for token in re.findall(r"[-+]?\d[\d,]*(?:\.\d+)?", quote):
+                actual_number = _to_float(token)
+                if actual_number is not None and abs(actual_number - expected_number) < 0.000001:
+                    return True
+    return False
+
+
 def _hard_consistency_failed(result: dict[str, Any]) -> bool:
     subtotal = _to_float(result.get("subtotal"))
     tax = _to_float(result.get("tax"))
@@ -279,7 +316,7 @@ def _is_value_valid(value: Any, expected_type: str | None) -> bool:
             day = int(parts[2])
         except ValueError:
             return False
-        return 1900 <= year <= 2100 and 1 <= month <= 12 and 1 <= day <= 31
+        return (1900 <= year <= 2100 or 1300 <= year <= 1499) and 1 <= month <= 12 and 1 <= day <= (31 if month <= 6 else 30)
     if expected_type == "string":
         return str(value).strip() != ""
     return True

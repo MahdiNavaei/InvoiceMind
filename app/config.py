@@ -8,7 +8,7 @@ from pathlib import Path
 @dataclass(frozen=True)
 class Settings:
     environment: str = os.getenv("INVOICEMIND_ENV", "dev")
-    app_name: str = os.getenv("INVOICEMIND_APP_NAME", "InvoiceMind API")
+    app_name: str = os.getenv("INVOICEMIND_APP_NAME", "Dibiran API")
     app_version: str = os.getenv("INVOICEMIND_APP_VERSION", "0.1.0")
     db_url: str = os.getenv("INVOICEMIND_DB_URL", "sqlite:///./invoicemind.db")
     storage_root: str = os.getenv("INVOICEMIND_STORAGE_ROOT", "app/storage")
@@ -17,6 +17,7 @@ class Settings:
     token_exp_minutes: int = int(os.getenv("INVOICEMIND_TOKEN_EXP_MINUTES", "120"))
     rate_limit_per_minute: int = int(os.getenv("INVOICEMIND_RATE_LIMIT_PER_MINUTE", "60"))
     default_tenant_id: str = os.getenv("INVOICEMIND_DEFAULT_TENANT_ID", "default")
+    bootstrap_users_json: str = os.getenv("INVOICEMIND_BOOTSTRAP_USERS_JSON", "[]")
     execution_mode: str = os.getenv("INVOICEMIND_EXECUTION_MODE", "background")
     queue_warn_depth: int = int(os.getenv("INVOICEMIND_QUEUE_WARN_DEPTH", "10"))
     queue_reject_depth: int = int(os.getenv("INVOICEMIND_QUEUE_REJECT_DEPTH", "25"))
@@ -31,6 +32,15 @@ class Settings:
     evidence_coverage_threshold: float = float(os.getenv("INVOICEMIND_EVIDENCE_COVERAGE_THRESHOLD", "0.90"))
     max_upload_size_bytes: int = int(os.getenv("INVOICEMIND_MAX_UPLOAD_SIZE_BYTES", str(25 * 1024 * 1024)))
     max_pdf_pages: int = int(os.getenv("INVOICEMIND_MAX_PDF_PAGES", "50"))
+    max_image_pixels: int = int(os.getenv("INVOICEMIND_MAX_IMAGE_PIXELS", "50000000"))
+    ocr_languages: str = os.getenv("INVOICEMIND_OCR_LANGUAGES", "eng+fas")
+    ocr_timeout_seconds: int = int(os.getenv("INVOICEMIND_OCR_TIMEOUT_SECONDS", "15"))
+    extraction_provider: str = os.getenv("INVOICEMIND_EXTRACTION_PROVIDER", "deterministic").strip().lower()
+    local_model_base_url: str = os.getenv("INVOICEMIND_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434").strip()
+    local_model_name: str = os.getenv("INVOICEMIND_LOCAL_MODEL_NAME", "qwen2.5:7b-instruct")
+    model_timeout_seconds: int = int(os.getenv("INVOICEMIND_MODEL_TIMEOUT_SECONDS", "15"))
+    max_model_input_chars: int = int(os.getenv("INVOICEMIND_MAX_MODEL_INPUT_CHARS", "100000"))
+    max_model_response_bytes: int = int(os.getenv("INVOICEMIND_MAX_MODEL_RESPONSE_BYTES", "1000000"))
     max_xlsx_rows_per_sheet: int = int(os.getenv("INVOICEMIND_MAX_XLSX_ROWS_PER_SHEET", "20000"))
     quarantine_low_quality: bool = os.getenv("INVOICEMIND_QUARANTINE_LOW_QUALITY", "false").lower() in {"1", "true", "yes", "on"}
     allowed_mime_types: tuple[str, ...] = tuple(
@@ -118,6 +128,18 @@ def validate_settings(cfg: Settings) -> None:
         raise ValueError("INVOICEMIND_MAX_UPLOAD_SIZE_BYTES must be > 0")
     if cfg.max_pdf_pages <= 0:
         raise ValueError("INVOICEMIND_MAX_PDF_PAGES must be > 0")
+    if cfg.max_image_pixels <= 0:
+        raise ValueError("INVOICEMIND_MAX_IMAGE_PIXELS must be > 0")
+    if cfg.ocr_timeout_seconds < 1 or cfg.model_timeout_seconds < 1:
+        raise ValueError("OCR and model timeouts must be >= 1 second")
+    if cfg.max_model_input_chars <= 0:
+        raise ValueError("INVOICEMIND_MAX_MODEL_INPUT_CHARS must be > 0")
+    if cfg.max_model_response_bytes <= 0:
+        raise ValueError("INVOICEMIND_MAX_MODEL_RESPONSE_BYTES must be > 0")
+    if cfg.extraction_provider not in {"deterministic", "ollama", "openai_compatible"}:
+        raise ValueError("INVOICEMIND_EXTRACTION_PROVIDER must be deterministic, ollama, or openai_compatible")
+    if not cfg.ocr_languages or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+_" for ch in cfg.ocr_languages):
+        raise ValueError("INVOICEMIND_OCR_LANGUAGES must contain Tesseract language codes separated by +")
     if cfg.max_xlsx_rows_per_sheet <= 0:
         raise ValueError("INVOICEMIND_MAX_XLSX_ROWS_PER_SHEET must be > 0")
     if not cfg.allowed_mime_types:

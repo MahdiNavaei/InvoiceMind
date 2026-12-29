@@ -61,28 +61,31 @@ def _create_completed_run(admin_headers: dict) -> str:
 
 
 def test_governance_endpoints_and_export_rbac():
-    admin = auth_header("admin", "admin123")
-    viewer = auth_header("viewer", "viewer123")
-    auditor = auth_header("auditor", "audit123")
+    admin = auth_header("admin", "Test-admin-password-2026")
+    viewer = auth_header("viewer", "Test-viewer-password-2026")
+    auditor = auth_header("auditor", "Test-auditor-password-2026")
 
     denied = client.get("/v1/audit/verify", headers=viewer)
     assert denied.status_code == 403
 
     verify = client.get("/v1/audit/verify", headers=auditor)
-    assert verify.status_code == 200
-    assert "valid" in verify.json()
+    assert verify.status_code == 403
+    verify_admin = client.get("/v1/audit/verify", headers=admin)
+    assert verify_admin.status_code == 200
+    assert "valid" in verify_admin.json()
 
     run_id = _create_completed_run(admin)
     g = client.get(f"/v1/runs/{run_id}", headers=admin)
     assert g.status_code == 200
     assert g.json()["tenant_id"] == "default"
+    assert g.json()["status"] == "FAILED"
+    assert g.json()["error_code"] == "OCR_UNAVAILABLE"
 
     viewer_export = client.get(f"/v1/runs/{run_id}/export", headers=viewer)
     assert viewer_export.status_code == 403
 
     auditor_export = client.get(f"/v1/runs/{run_id}/export", headers=auditor)
-    assert auditor_export.status_code == 200
-    assert auditor_export.json()["run_id"] == run_id
+    assert auditor_export.status_code == 409
 
     risk = client.post("/v1/governance/change-risk", headers=admin, json={"changed_components": ["model_version"]})
     assert risk.status_code == 200
