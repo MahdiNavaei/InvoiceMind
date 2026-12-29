@@ -93,3 +93,21 @@ def test_persian_digits_and_separators_normalize_without_currency_conversion():
     signal = build_duplicate_signal(target, [target, previous])
     assert signal["status"] == "POTENTIAL_MATCH"
     assert signal["candidates"][0]["comparisons"]["invoice_date"]["status"] == "match"
+
+
+def test_missing_historical_hash_is_reported_as_limited_not_clean():
+    target = record("run-a", "doc-a", invoice(), "a" * 64)
+    old_document = record("run-old", "doc-old", invoice(invoice_no="OTHER-200"), None)
+    signal = build_duplicate_signal(target, [target, old_document])
+    assert signal["status"] == "COMPARISON_LIMITED"
+    assert signal["hash_comparison_available"] is False
+
+
+def test_missing_hash_coverage_participates_in_disposition_fingerprint():
+    target = record("run-a", "doc-a", invoice(), "a" * 64)
+    first = record("run-old-1", "doc-old-1", invoice(invoice_no="OTHER-200"), None)
+    second = record("run-old-2", "doc-old-2", invoice(invoice_no="OTHER-201"), None)
+    one = build_duplicate_signal(target, [target, first])
+    two = build_duplicate_signal(target, [target, first, second])
+    assert one["status"] == "COMPARISON_LIMITED"
+    assert one["analysis_fingerprint"] != two["analysis_fingerprint"]
