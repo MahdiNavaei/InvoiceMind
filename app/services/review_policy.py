@@ -24,8 +24,8 @@ DEFAULT_METRICS_DEFINITIONS: dict[str, Any] = {
         {"name": "vendor_name", "type": "string", "required": True, "critical": True, "weight": 1.0, "evidence_required": True},
         {"name": "vendor_tax_id", "type": "string", "required": False, "critical": False, "weight": 0.5, "evidence_required": False},
         {"name": "currency", "type": "string", "required": True, "critical": True, "weight": 1.0, "evidence_required": False},
-        {"name": "subtotal_amount", "type": "money", "required": True, "critical": False, "weight": 1.0, "evidence_required": False},
-        {"name": "tax_amount", "type": "money", "required": True, "critical": False, "weight": 1.0, "evidence_required": False},
+        {"name": "subtotal_amount", "type": "money", "required": True, "critical": False, "weight": 1.0, "evidence_required": True},
+        {"name": "tax_amount", "type": "money", "required": True, "critical": False, "weight": 1.0, "evidence_required": True},
         {"name": "total_amount", "type": "money", "required": True, "critical": True, "weight": 1.2, "evidence_required": True},
         {"name": "due_date", "type": "date", "required": False, "critical": False, "weight": 0.5, "evidence_required": False},
         {"name": "payment_terms", "type": "string", "required": False, "critical": False, "weight": 0.4, "evidence_required": False},
@@ -151,7 +151,7 @@ def evaluate_review_decision(
             continue
         key = FIELD_NAME_MAP.get(field_def["name"], field_def["name"])
         evidence_required.append(key)
-        has_evidence = bool(field_evidence.get(key))
+        has_evidence = _evidence_supports_value(field_evidence.get(key), result.get(key))
         if has_evidence:
             evidence_present += 1
     evidence_coverage = (evidence_present / len(evidence_required)) if evidence_required else 1.0
@@ -232,6 +232,29 @@ def status_from_decision(*, decision: str, issues: list[dict[str, Any]]) -> str:
     if any(issue.get("severity") == "warning" for issue in issues):
         return "WARN"
     return "SUCCESS"
+
+
+def _evidence_supports_value(evidence: Any, value: Any) -> bool:
+    if value is None or not isinstance(evidence, list):
+        return False
+    expected = str(value).strip()
+    if not expected:
+        return False
+    for item in evidence:
+        if not isinstance(item, dict) or not isinstance(item.get("page"), int) or item["page"] < 1:
+            continue
+        quote = str(item.get("snippet") or item.get("quote") or "").strip()
+        if not quote:
+            continue
+        if expected.casefold() in quote.casefold():
+            return True
+        expected_number = _to_float(value)
+        if expected_number is not None:
+            for token in __import__("re").findall(r"[-+]?\\d[\\d,]*(?:\\.\\d+)?", quote):
+                actual_number = _to_float(token)
+                if actual_number is not None and abs(actual_number - expected_number) < 0.000001:
+                    return True
+    return False
 
 
 def _hard_consistency_failed(result: dict[str, Any]) -> bool:
