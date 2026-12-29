@@ -14,6 +14,8 @@ export type RunRow = {
   reviewDecision?: string | null;
   reasonCodes?: string[];
   errorCode?: string | null;
+  duplicateStatus?: "POTENTIAL_MATCH" | "NO_MATCH" | "INSUFFICIENT_DATA" | "COMPARISON_LIMITED";
+  duplicateCandidateCount?: number;
 };
 
 type Props = {
@@ -140,6 +142,7 @@ export function RunsBrowser({ lang, rows }: Props) {
                   <th>{isFa ? "آخرین رویداد" : "Last Event"}</th>
                   <th>{isFa ? "تصمیم بازبینی" : "Review Decision"}</th>
                   <th>{isFa ? "Reason Codes" : "Reason Codes"}</th>
+                  <th>{isFa ? "بررسی تکراری" : "Duplicate check"}</th>
                   <th>{isFa ? "زمان" : "Timestamp"}</th>
                 </tr>
               </thead>
@@ -167,6 +170,17 @@ export function RunsBrowser({ lang, rows }: Props) {
                     <td>{row.lastEvent}</td>
                     <td>{row.reviewDecision || "-"}</td>
                     <td>{row.reasonCodes?.join(", ") || "-"}</td>
+                    <td>
+                      <span className={row.duplicateStatus === "POTENTIAL_MATCH" || row.duplicateStatus === "COMPARISON_LIMITED" ? "badge warn" : "badge"}>
+                        {row.duplicateStatus === "POTENTIAL_MATCH"
+                          ? (isFa ? `تطبیق احتمالی (${row.duplicateCandidateCount ?? 0})` : `Potential match (${row.duplicateCandidateCount ?? 0})`)
+                          : row.duplicateStatus === "COMPARISON_LIMITED"
+                            ? (isFa ? "مقایسه محدود" : "Comparison limited")
+                            : row.duplicateStatus === "NO_MATCH"
+                              ? (isFa ? "تطبیق پیدا نشد" : "No match found")
+                              : (isFa ? "داده کافی نیست" : "Insufficient data")}
+                      </span>
+                    </td>
                     <td>{row.timestamp}</td>
                   </tr>
                 ))}
