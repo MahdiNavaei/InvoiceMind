@@ -17,6 +17,7 @@ class Settings:
     token_exp_minutes: int = int(os.getenv("INVOICEMIND_TOKEN_EXP_MINUTES", "120"))
     rate_limit_per_minute: int = int(os.getenv("INVOICEMIND_RATE_LIMIT_PER_MINUTE", "60"))
     default_tenant_id: str = os.getenv("INVOICEMIND_DEFAULT_TENANT_ID", "default")
+    bootstrap_users_json: str = os.getenv("INVOICEMIND_BOOTSTRAP_USERS_JSON", "[]")
     execution_mode: str = os.getenv("INVOICEMIND_EXECUTION_MODE", "background")
     queue_warn_depth: int = int(os.getenv("INVOICEMIND_QUEUE_WARN_DEPTH", "10"))
     queue_reject_depth: int = int(os.getenv("INVOICEMIND_QUEUE_REJECT_DEPTH", "25"))
