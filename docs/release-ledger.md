@@ -130,3 +130,9 @@ CI run #121 reported React error #31 on the real synthetic invoice detail page. 
 ### Cross-origin review test
 
 CI run #122 reached review and approval, then the cross-origin review assertion observed 401 because the review proxy checked for a session before applying its origin guard. The review route now rejects cross-origin requests before session lookup, consistently returning 403 for a forged origin. The test remains unauthenticated in the API client, so it exercises the origin guard directly. The detail, evidence, and correction portions ran before this assertion; approval/export and screenshots remain unverified.
+
+
+
+### Critical-field browser journey correction
+
+CI run #123 built the production frontend and passed backend tests, frontend typecheck/unit tests, security audits, and performance smoke. The browser flow reached source evidence, the reviewer correction, origin rejection, and stale-revision check, then correctly failed approval because the test had supplied evidence for only the vendor field. The journey now corrects invoice number, date, total, currency, and unit through the reviewer UI before the separate approver session. Expected revision numbers were updated through approval and the post-approval correction. CI must rerun at the new head; approval/export and screenshots are not yet verified. Concurrent race behavior and automated accessibility contrast checks remain open.
