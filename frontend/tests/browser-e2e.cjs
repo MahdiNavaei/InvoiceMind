@@ -73,10 +73,13 @@ async function screenshot(page, name, width, height, expectedDir) {
       data: JSON.stringify({ username: users.reviewer[0], password: users.reviewer[1] }),
     });
     assert.equal(blockedLogin.status(), 403, "Cross-origin login must be rejected");
-    const oversizedLogin = await anon.request.post(baseUrl + "/api/auth/login", {
-      headers: { Origin: baseUrl, "Content-Type": "application/json" }, data: "x".repeat(4096),
+    const oversizedLogin = await anonPage.evaluate(async () => {
+      const response = await fetch("/api/auth/login", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "x".repeat(4096),
+      });
+      return response.status;
     });
-    assert.equal(oversizedLogin.status(), 413, "Oversized login body must be rejected");
+    assert.equal(oversizedLogin, 413, "Oversized login body must be rejected");
     await anonPage.getByLabel("Username").focus();
     await anonPage.keyboard.press("Tab");
     assert.equal(await anonPage.evaluate(() => document.activeElement && document.activeElement.id), "password", "Login form must be keyboard navigable");

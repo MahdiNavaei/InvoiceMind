@@ -75,3 +75,8 @@ Pending: CI must execute the production build/browser job. The browser evidence 
 ### Browser job startup result
 
 CI run #111 passed backend tests, frontend typecheck/unit tests, and performance smoke. The browser acceptance job did not start Chromium because npm failed while installing Playwright with \`--package-lock=false\`; no browser interaction or screenshot was produced. The install command has been changed to use npm's normal lockfile resolution and run #112 is the verification attempt.
+
+
+### Browser journey: native-origin requirement
+
+CI run #112 successfully installed Chromium and built the production frontend, but the browser journey stopped at its oversized-login assertion. The test used Playwright's API request client with a fabricated origin header, which the Next route treated as cross-origin and correctly rejected before evaluating body size. The body-size case now uses a real same-origin browser fetch; the cross-origin case remains a separate API-client assertion. No screenshots were produced in run #112.
