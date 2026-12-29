@@ -144,3 +144,10 @@ CI #125 reached and passed the real synthetic PDF correction flow, stale revisio
 
 
 CI #127 confirmed the responsive layout no longer overflows at the mobile review screenshot and reached the cross-tenant proxy check. That assertion used a tenant-B Viewer, whose lack of review-list permission correctly returned 403 before tenant lookup could be demonstrated. The disposable tenant-B account is now a Reviewer so the same endpoint exercises the tenant boundary and can assert the backend's 404. Re-run remains pending.
+
+
+### Browser journey verification — CI #129
+
+At head `f0dd7a7e912d822186ab9498d5e406aa29a972c0`, GitHub Actions CI #129 passed backend tests, frontend tests/typecheck, performance smoke, and production browser E2E. The E2E used the isolated SQLite/storage fixture and synthetic PDF; it exercised login/logout, protected/expired session redirects, upload and inbox, source evidence, reviewer correction, stale revision conflict, approver approval, export, post-approval correction invalidation, cross-origin mutation rejection, cross-tenant reviewer proxy denial, read-only role, keyboard login focus, and viewport overflow checks. It generated the screenshot artifact `invoicemind-browser-e2e-screenshots` (1,792,977 bytes, 14-day retention, SHA-256 `d1891175a98e6c87ad3c2ad7f10d4fd98ea34f04976cfb4bb4bb61397803d122`) for English 1440/1024/390 and Persian 390 views.
+
+A concurrent correction race is now added: two same-revision requests use an exact quote/span read from the rendered source and must yield one 200 and one 409. Verification is pending at the new head. The screenshot evidence does not include an automated contrast audit; live Persian OCR and live model inference remain untested.
