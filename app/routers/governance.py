@@ -18,7 +18,7 @@ router = APIRouter(prefix="/v1", tags=["governance"])
 
 
 @router.get("/audit/verify", response_model=AuditChainVerifyResponse)
-def audit_verify(user: dict = Depends(require_roles("Admin", "Auditor"))):
+def audit_verify(user: dict = Depends(require_roles("Admin"))):
     return AuditChainVerifyResponse(**verify_audit_chain())
 
 
