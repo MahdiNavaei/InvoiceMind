@@ -80,3 +80,8 @@ CI run #111 passed backend tests, frontend typecheck/unit tests, and performance
 ### Browser journey: native-origin requirement
 
 CI run #112 successfully installed Chromium and built the production frontend, but the browser journey stopped at its oversized-login assertion. The test used Playwright's API request client with a fabricated origin header, which the Next route treated as cross-origin and correctly rejected before evaluating body size. The body-size case now uses a real same-origin browser fetch; the cross-origin case remains a separate API-client assertion. No screenshots were produced in run #112.
+
+
+### Browser journey: same-origin origin resolution
+
+CI run #113 passed backend/frontend/performance smoke but the browser body-size assertion still received a 403 on an ordinary browser POST. The CSRF guard compared the browser Origin to Next's reconstructed request URL origin, which can differ behind the frontend host adapter. The guard now compares the Origin host and protocol with the incoming Host and request protocol, while retaining the Fetch Metadata same-origin check. Run #114 will verify the actual browser flow.

@@ -4,7 +4,13 @@ export function rejectCrossOriginMutation(request: NextRequest): NextResponse | 
   const origin = request.headers.get("origin");
   if (!origin) return NextResponse.json({ error: "Same-origin request required." }, { status: 403 });
   try {
-    if (new URL(origin).origin !== new URL(request.url).origin) {
+    const parsedOrigin = new URL(origin);
+    const requestUrl = new URL(request.url);
+    const requestHost = request.headers.get("host");
+    if (
+      parsedOrigin.protocol !== requestUrl.protocol ||
+      (requestHost ? parsedOrigin.host !== requestHost : parsedOrigin.origin !== requestUrl.origin)
+    ) {
       return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
     }
   } catch {
