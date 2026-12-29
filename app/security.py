@@ -46,6 +46,8 @@ def normalize_roles(roles: list[str]) -> list[str]:
 def hash_password(password: str, *, salt: bytes | None = None) -> str:
     if len(password) < 12:
         raise ValueError("Password must be at least 12 characters")
+    if len(password) > 256:
+        raise ValueError("Password must be at most 256 characters")
     salt_value = salt or secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt_value, PASSWORD_ITERATIONS)
     return (
@@ -101,12 +103,14 @@ def create_user(
 
 
 def ensure_bootstrap_users(db: Session) -> int:
+    if len(settings.bootstrap_users_json.encode("utf-8")) > 65536:
+        raise ValueError("INVOICEMIND_BOOTSTRAP_USERS_JSON must be at most 64 KiB")
     try:
         entries = json.loads(settings.bootstrap_users_json)
     except (TypeError, json.JSONDecodeError) as exc:
         raise ValueError("INVOICEMIND_BOOTSTRAP_USERS_JSON must be valid JSON") from exc
-    if not isinstance(entries, list):
-        raise ValueError("INVOICEMIND_BOOTSTRAP_USERS_JSON must be a list")
+    if not isinstance(entries, list) or len(entries) > 100:
+        raise ValueError("INVOICEMIND_BOOTSTRAP_USERS_JSON must be a list of at most 100 users")
     created = 0
     for entry in entries:
         if not isinstance(entry, dict):
