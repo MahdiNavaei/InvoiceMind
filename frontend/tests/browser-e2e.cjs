@@ -174,15 +174,18 @@ async function screenshot(page, name, width, height, expectedDir) {
       await reviewerPage.getByText("Revision " + (index + 2) + " saved.").waitFor({ timeout: 8000 });
     }
 
+    const concurrentQuote = "Total: 125.50 USD";
+    const concurrentSource = await reviewerPage.getByLabel("OCR source text").innerText();
+    const concurrentStart = concurrentSource.indexOf(concurrentQuote);
+    assert.ok(concurrentStart >= 0, "Concurrent correction must reference the rendered source quote");
     const concurrentCorrection = {
       action: "CORRECT",
       reason: "Concurrent reviewer race check",
       expected_revision: 6,
       corrections: {
-        total: { value: "125.50", page: 1, quote: "Total: 125.50 USD", start: "Vendor: Example Supply\\nInvoice No: EX-E2E-100\\nInvoice Date: 2026-03-14\\nSubtotal: 100.00 USD\\nTax: 25.50 USD\\nTotal: 125.50 USD".indexOf("Total: 125.50 USD"), end: 0 }
+        total: { value: "125.50", page: 1, quote: concurrentQuote, start: concurrentStart, end: concurrentStart + concurrentQuote.length }
       }
     };
-    concurrentCorrection.corrections.total.end = concurrentCorrection.corrections.total.start + concurrentCorrection.corrections.total.quote.length;
     const concurrentResponses = await Promise.all([
       reviewerContext.request.post(baseUrl + "/api/invoicemind/runs/" + encodeURIComponent(runId) + "/review", {
         headers: { "Content-Type": "application/json" }, data: JSON.stringify(concurrentCorrection)
