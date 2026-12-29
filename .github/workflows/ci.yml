@@ -53,6 +53,10 @@ jobs:
   perf-smoke:
     runs-on: ubuntu-latest
     needs: [backend-tests]
+    env:
+      INVOICEMIND_BOOTSTRAP_USERS_JSON: '[{"username":"admin","password":"Perf-admin-password-2026","roles":["Admin"]}]'
+      INVOICEMIND_LOAD_USERNAME: admin
+      INVOICEMIND_LOAD_PASSWORD: Perf-admin-password-2026
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
