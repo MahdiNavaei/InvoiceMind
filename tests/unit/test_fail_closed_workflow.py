@@ -42,7 +42,7 @@ def test_review_required_run_does_not_write_export_artifact(monkeypatch):
         },
     )
 
-    assert details == {"export_artifact": None, "skipped": "REVIEW_REQUIRED"}
+    assert details == {"export_artifact": None, "skipped": "EXPLICIT_REVIEW_APPROVAL_REQUIRED"}
 
 
 def test_export_api_rejects_review_required_run(monkeypatch):
