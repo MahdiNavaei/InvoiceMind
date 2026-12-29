@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, status
@@ -9,6 +10,7 @@ from app.audit import append_audit_event
 from app.database import get_db
 from app.i18n import pick_lang, t
 from app.metrics import metrics
+from app.models import DocumentFingerprint
 from app.rate_limit import rate_limit_dependency
 from app.repositories import (
     create_document,
@@ -65,6 +67,12 @@ def upload_document(
             quality_tier=contract.quality_tier,
             quality_score=contract.quality_score,
         )
+        db.add(DocumentFingerprint(
+            document_id=doc.id,
+            tenant_id=tenant_id,
+            sha256=hashlib.sha256(payload).hexdigest(),
+        ))
+        db.commit()
         message = t("upload_ok", lang)
     else:
         quarantine_path = save_quarantine_document(tenant_id, doc.id, filename, payload)
