@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+
 export type MetricsSnapshot = {
   run_created: number;
   run_succeeded: number;
@@ -119,38 +121,8 @@ function apiBaseUrl(): string {
   return process.env.INVOICEMIND_API_BASE_URL || "http://localhost:8000";
 }
 
-let tokenCache: { token: string; expiresAt: number } | null = null;
-
 async function getAccessToken(): Promise<string | null> {
-  const staticToken = process.env.INVOICEMIND_API_TOKEN;
-  if (staticToken) return staticToken;
-
-  const now = Date.now();
-  if (tokenCache && tokenCache.expiresAt > now + 10_000) {
-    return tokenCache.token;
-  }
-
-  const username = process.env.INVOICEMIND_API_USERNAME || "admin";
-  const password = process.env.INVOICEMIND_API_PASSWORD || "admin123";
-  try {
-    const res = await fetch(`${apiBaseUrl()}/v1/auth/token`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Accept-Language": "en-US" },
-      body: JSON.stringify({ username, password }),
-      cache: "no-store"
-    });
-    if (!res.ok) return null;
-    const payload = (await res.json()) as { access_token?: string };
-    if (!payload.access_token) return null;
-    tokenCache = {
-      token: payload.access_token,
-      // token default ttl is 120 minutes; keep a conservative cache.
-      expiresAt: now + (100 * 60 * 1000)
-    };
-    return payload.access_token;
-  } catch {
-    return null;
-  }
+  return (await cookies()).get("invoicemind_session")?.value ?? null;
 }
 
 async function requestJson<T>(
@@ -185,12 +157,29 @@ export async function fetchMetricsSnapshot(): Promise<MetricsSnapshot | null> {
   return requestJson<MetricsSnapshot>("/metrics");
 }
 
+export type SessionUser = { username: string; tenant_id: string; roles: string[] };
+
+export async function fetchCurrentUser(): Promise<SessionUser | null> {
+  return requestJson<SessionUser>("/v1/auth/me", undefined, { auth: true });
+}
+
 export async function fetchRun(runId: string): Promise<RunPayload | null> {
   return requestJson<RunPayload>(`/v1/runs/${encodeURIComponent(runId)}`, undefined, { auth: true });
 }
 
 export async function fetchDocument(documentId: string): Promise<DocumentPayload | null> {
   return requestJson<DocumentPayload>(`/v1/documents/${encodeURIComponent(documentId)}`, undefined, { auth: true });
+}
+
+export type RunSourcePayload = { run_id: string; pages: Array<{ page: number; text: string; width?: number | null; height?: number | null; words?: Array<Record<string, unknown>> }> };
+export type ReviewRevision = { revision: number; action: string; actor: string; reason: string; result: Record<string, unknown>; created_at: string };
+
+export async function fetchRunSource(runId: string): Promise<RunSourcePayload | null> {
+  return requestJson<RunSourcePayload>(`/v1/runs/${encodeURIComponent(runId)}/source`, undefined, { auth: true });
+}
+
+export async function fetchReviewHistory(runId: string): Promise<ReviewRevision[] | null> {
+  return requestJson<ReviewRevision[]>(`/v1/runs/${encodeURIComponent(runId)}/review`, undefined, { auth: true });
 }
 
 export async function fetchRunExport(runId: string): Promise<RunExportPayload | null> {
