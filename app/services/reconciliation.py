@@ -13,9 +13,12 @@ _NUM = re.compile(r"(?<![\w])[-+]?\d[\d,]*(?:\.\d+)?(?![\w])")
 def _decimal(value: Any) -> Decimal | None:
     if not isinstance(value, str) or len(value) > 48:
         return None
-    text = value.strip().replace(",", "")
-    if not re.fullmatch(r"[-+]?\d+(?:\.\d+)?", text):
+    text = value.strip()
+    # Accept plain decimals or correctly grouped thousands only. Never repair
+    # malformed punctuation such as 1,23 into a plausible financial value.
+    if not re.fullmatch(r"(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?", text):
         return None
+    text = text.replace(",", "")
     try:
         result = Decimal(text)
     except InvalidOperation:
@@ -37,7 +40,12 @@ def _hash(value: Any) -> str:
 
 
 def _snapshot(invoice: dict) -> dict:
-    return {"line_items": invoice.get("line_items"), "currency": invoice.get("currency"), "currency_unit": invoice.get("currency_unit")}
+    return {
+        "line_items": invoice.get("line_items"),
+        "line_items_parse_issues": invoice.get("line_items_parse_issues"),
+        "currency": invoice.get("currency"),
+        "currency_unit": invoice.get("currency_unit"),
+    }
 
 
 def _evidenced(invoice: dict, index: int, field: str, value: Any) -> bool:
@@ -95,6 +103,12 @@ def reconcile_invoice(invoice: dict, po: Any, receipt: Any) -> dict:
     if not isinstance(invoice_lines, list) or not invoice_lines:
         result["issues"] = ["invoice_line_items_missing"]
         return result
+    if any(not isinstance(line, dict) for line in invoice_lines):
+        result["issues"] = ["invoice_line_item_shape_invalid"]
+        return result
+    if invoice.get("line_items_parse_issues"):
+        result["issues"] = ["invoice_line_items_parse_incomplete"]
+        return result
     if receipt.purchase_order_reference != po.reference:
         result["status"], result["issues"] = "MISMATCH", ["purchase_order_reference_mismatch"]
         return result
@@ -110,20 +124,34 @@ def reconcile_invoice(invoice: dict, po: Any, receipt: Any) -> dict:
     if None in descriptions or len(set(descriptions)) != len(descriptions) or len(set(po_numbers)) != len(po_numbers):
         result["issues"] = ["purchase_order_line_identity_ambiguous"]
         return result
+    po_line_numbers = set(po_numbers)
     received = {}
     for line in receipt.lines:
+        if line.purchase_order_line_number not in po_line_numbers:
+            result["issues"] = ["goods_receipt_references_unknown_purchase_order_line"]
+            return result
         if line.purchase_order_line_number in received:
             result["issues"] = ["duplicate_goods_receipt_line_number"]
             return result
         received[line.purchase_order_line_number] = _decimal(line.received_quantity)
+        if received[line.purchase_order_line_number] is None or received[line.purchase_order_line_number] < 0:
+            result["issues"] = ["goods_receipt_quantity_invalid"]
+            return result
     full = 0
     insufficient = False
+    invoice_descriptions = [_key(line.get("description")) for line in invoice_lines if isinstance(line, dict)]
+    description_counts = {description: invoice_descriptions.count(description) for description in set(invoice_descriptions) if description}
     with localcontext() as ctx:
         ctx.prec = 80
         for idx, item in enumerate(invoice_lines):
             desc = _key(item.get("description"))
             candidates = [line for line in po.lines if _key(line.description) == desc] if desc else []
             out = {"invoice_line": idx + 1, "status": "INSUFFICIENT_EVIDENCE", "issues": []}
+            if desc and description_counts.get(desc, 0) > 1:
+                out["issues"] = ["repeated_invoice_description_ambiguous"]
+                insufficient = True
+                result["lines"].append(out)
+                continue
             if len(candidates) != 1:
                 out["issues"] = ["invoice_line_identity_missing_or_unmatched"]
                 insufficient = True
@@ -145,6 +173,16 @@ def reconcile_invoice(invoice: dict, po: Any, receipt: Any) -> dict:
                 insufficient = True
                 result["lines"].append(out)
                 continue
+            if iq <= 0 or oq <= 0:
+                out["issues"] = ["line_quantity_must_be_positive"]
+                insufficient = True
+                result["lines"].append(out)
+                continue
+            if any(x < 0 for x in (ip, ia, op, oa, rq)):
+                out["issues"] = ["negative_line_amount_or_receipt_quantity"]
+                insufficient = True
+                result["lines"].append(out)
+                continue
             issues = []
             if oq * op != oa:
                 issues.append("purchase_order_line_arithmetic_mismatch")
@@ -154,6 +192,8 @@ def reconcile_invoice(invoice: dict, po: Any, receipt: Any) -> dict:
                 issues.append("invoice_price_or_amount_differs_from_order")
             if rq < iq:
                 issues.append("received_quantity_below_invoice_quantity")
+            if rq > oq:
+                issues.append("received_quantity_exceeds_order")
             if issues:
                 out["status"], out["issues"] = "MISMATCH", issues
             else:

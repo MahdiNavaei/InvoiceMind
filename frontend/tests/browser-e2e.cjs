@@ -119,6 +119,7 @@ async function screenshot(page, name, width, height, expectedDir) {
         "Vendor: Example Supply",
         "Invoice No: EX-E2E-100",
         "Invoice Date: 2026-03-14",
+        "Item: Widget A | Quantity: 2 | Unit Price: 10.00 | Amount: 20.00",
         "Subtotal: 100.00 USD",
         "Tax: 25.50 USD",
         "Total: 125.50 USD",
@@ -178,7 +179,6 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.getByRole("button", { name: "Save correction" }).click();
     await reviewerPage.getByText("Revision 1 saved.").waitFor();
 
-    const detailUrl = baseUrl + detailPath;
     const blockedUpload = await reviewerContext.request.post(baseUrl + "/api/invoicemind/upload-and-run", {
       headers: { Origin: "https://attacker.example" },
     });
@@ -205,10 +205,52 @@ async function screenshot(page, name, width, height, expectedDir) {
       await reviewerPage.getByText("Revision " + (index + 2) + " saved.").waitFor({ timeout: 8000 });
     }
 
+    const detailUrl = baseUrl + detailPath;
     const approverContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const approverPage = await approverContext.newPage();
     await login(approverPage, ...users.approver);
     await approverPage.goto(detailUrl);
+    await approverPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor();
+
+    await reviewerPage.getByLabel("Reason for action").fill("Capture incomplete reconciliation as review evidence");
+    await reviewerPage.getByRole("button", { name: "Require and run reconciliation" }).click();
+    await reviewerPage.getByText("Revision 7 saved.").waitFor({ timeout: 8000 });
+    await reviewerPage.getByText("INSUFFICIENT_EVIDENCE", { exact: true }).first().waitFor();
+
+    const blockedIncompleteApproval = await approverPage.evaluate(async (id) => {
+      const response = await fetch("/api/invoicemind/runs/" + encodeURIComponent(id) + "/review", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "APPROVE", reason: "Incomplete PO and receipt", expected_revision: 7 })
+      });
+      return { status: response.status, payload: await response.json() };
+    }, runId);
+    assert.equal(blockedIncompleteApproval.status, 409);
+    assert.equal(blockedIncompleteApproval.payload.detail?.error, "invoice_not_approvable");
+    assert.ok(blockedIncompleteApproval.payload.detail?.fields?.includes("purchase_order_goods_receipt_not_fully_matched"));
+
+    await reviewerPage.getByLabel("Purchase order reference").fill("PO-E2E-100");
+    await reviewerPage.getByLabel("Order currency").fill("USD");
+    await reviewerPage.getByLabel("Amount unit").fill("USD");
+    await reviewerPage.getByLabel("PO line description 1").fill("Widget A");
+    await reviewerPage.getByLabel("Ordered quantity 1").fill("2");
+    await reviewerPage.getByLabel("PO unit price 1").fill("10.00");
+    await reviewerPage.getByLabel("PO line amount 1").fill("20.00");
+    await reviewerPage.getByLabel("Goods receipt reference").fill("GR-E2E-100");
+    await reviewerPage.getByLabel("Receipt purchase order reference").fill("PO-E2E-100");
+    await reviewerPage.getByLabel("Receipt PO line number 1").fill("1");
+    await reviewerPage.getByLabel("Received quantity 1").fill("2");
+    await reviewerPage.getByLabel("Reason for action").fill("Compared synthetic invoice against reviewer-entered PO and receipt");
+    await reviewerPage.getByRole("button", { name: "Require and run reconciliation" }).click();
+    await reviewerPage.getByText("Revision 8 saved.").waitFor({ timeout: 8000 });
+    await reviewerPage.getByText("FULL_MATCH", { exact: true }).first().waitFor();
+    await screenshot(reviewerPage, "review-reconciliation-en-1440", 1440, 1000, "ltr");
+    await reviewerPage.goto(baseUrl + "/fa/runs/" + encodeURIComponent(runId));
+    await reviewerPage.locator("#po-reference").waitFor();
+    await reviewerPage.getByText("FULL_MATCH", { exact: true }).first().waitFor();
+    await screenshot(reviewerPage, "review-reconciliation-fa-390", 390, 844, "rtl");
+    await reviewerPage.goto(detailUrl);
+
+    await approverPage.reload();
     await approverPage.getByRole("heading", { name: "Correct, approve, or reject with evidence" }).waitFor();
     const approvalBeforeDisposition = await approverPage.evaluate(async ({ id, revision }) => {
       const response = await fetch("/api/invoicemind/runs/" + encodeURIComponent(id) + "/review", {
@@ -216,17 +258,17 @@ async function screenshot(page, name, width, height, expectedDir) {
         body: JSON.stringify({ action: "APPROVE", reason: "Approval before duplicate disposition", expected_revision: revision })
       });
       return { status: response.status, payload: await response.json() };
-    }, { id: runId, revision: 6 });
+    }, { id: runId, revision: 8 });
     assert.equal(approvalBeforeDisposition.status, 409, "Potential duplicate must block approval until reviewed");
     assert.equal(approvalBeforeDisposition.payload.detail?.error, "duplicate_review_required");
 
     await reviewerPage.getByLabel("Reason for action").fill("Reviewed date and amount differences; same number was reused for a separate invoice");
     await reviewerPage.getByRole("button", { name: "Mark as not duplicate" }).click();
-    await reviewerPage.getByText("Revision 7 saved.").waitFor({ timeout: 8000 });
+    await reviewerPage.getByText("Revision 9 saved.").waitFor({ timeout: 8000 });
     const concurrentDisposition = {
       action: "DUPLICATE_DISMISS",
       reason: "Concurrent duplicate disposition race check",
-      expected_revision: 7,
+      expected_revision: 9,
       corrections: {}
     };
     const concurrentStatuses = await reviewerPage.evaluate(async ({ id, disposition }) => {
@@ -251,7 +293,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     await approverPage.reload();
     await approverPage.getByLabel("Reason for action").fill("Verified evidence and duplicate disposition");
     await approverPage.getByRole("button", { name: "Approve invoice" }).click();
-    await approverPage.getByText("Revision 9 saved.").waitFor({ timeout: 8000 });
+    await approverPage.getByText("Revision 11 saved.").waitFor({ timeout: 8000 });
 
     await approverPage.reload();
     await approverPage.getByText("The current explicitly approved snapshot is available for export.").waitFor({ timeout: 8000 });
@@ -261,7 +303,7 @@ async function screenshot(page, name, width, height, expectedDir) {
     await reviewerPage.getByLabel("Exact source quote with its field label").fill("Total: 125.50 USD");
     await reviewerPage.getByLabel("Reason for action").fill("Reconfirming total against source");
     await reviewerPage.getByRole("button", { name: "Save correction" }).click();
-    await reviewerPage.getByText("Revision 10 saved.").waitFor();
+    await reviewerPage.getByText("Revision 12 saved.").waitFor();
     await approverPage.reload();
     await approverPage.getByText("Approved export is not available").waitFor({ timeout: 8000 });
 

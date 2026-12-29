@@ -81,3 +81,71 @@ def test_changed_invoice_snapshot_invalidates_a_previously_full_reconciliation()
     changed = mark_reconciliation_stale(data)
     assert changed["_reconciliation"]["current"] is False
     assert "purchase_order_reconciliation_stale_or_missing" in reconciliation_blockers(changed)
+
+
+
+def test_repeated_invoice_description_cannot_reuse_one_order_and_receipt_allocation():
+    rows = [
+        {"description": "Widget A", "quantity": "2", "unit_price": "10.00", "amount": "20.00"},
+        {"description": "Widget A", "quantity": "2", "unit_price": "10.00", "amount": "20.00"},
+    ]
+    po, gr = records(received="2")
+    result = reconcile_invoice(invoice(rows), po, gr)
+    assert result["status"] == "INSUFFICIENT_EVIDENCE"
+    assert all("repeated_invoice_description_ambiguous" in row["issues"] for row in result["lines"])
+
+
+def test_unknown_receipt_line_reference_is_rejected():
+    po, _ = records()
+    gr = SimpleNamespace(reference="GR-10", purchase_order_reference="PO-10",
+        lines=[SimpleNamespace(purchase_order_line_number=99, received_quantity="2")],
+        model_dump=lambda **_: {"reference":"GR-10","purchase_order_reference":"PO-10","lines":[{"purchase_order_line_number":99,"received_quantity":"2"}]})
+    result = reconcile_invoice(invoice(), po, gr)
+    assert result["status"] == "INSUFFICIENT_EVIDENCE"
+    assert result["issues"] == ["goods_receipt_references_unknown_purchase_order_line"]
+
+
+def test_nonpositive_quantities_negative_amounts_and_malformed_grouping_fail_closed():
+    po, gr = records()
+    bad = invoice()
+    bad["line_items"][0]["quantity"] = "0"
+    assert reconcile_invoice(bad, po, gr)["status"] == "INSUFFICIENT_EVIDENCE"
+    bad = invoice()
+    bad["line_items"][0]["unit_price"] = "-10"
+    assert reconcile_invoice(bad, po, gr)["status"] == "INSUFFICIENT_EVIDENCE"
+    bad = invoice()
+    bad["line_items"][0]["amount"] = "1,23"
+    assert reconcile_invoice(bad, po, gr)["status"] == "INSUFFICIENT_EVIDENCE"
+    po, gr = records(received="-1")
+    assert reconcile_invoice(invoice(), po, gr)["status"] == "INSUFFICIENT_EVIDENCE"
+
+
+def test_reconciliation_input_schema_rejects_malformed_and_negative_financial_text():
+    import pytest
+    from pydantic import ValidationError
+    from app.schemas import GoodsReceiptInput, PurchaseOrderInput
+
+    with pytest.raises(ValidationError):
+        PurchaseOrderInput.model_validate({
+            "reference": "PO-10", "currency": "USD", "currency_unit": "USD",
+            "lines": [{"line_number": 1, "description": "Widget A", "quantity": "2",
+                       "unit_price": "1,23", "amount": "20"}],
+        })
+    with pytest.raises(ValidationError):
+        PurchaseOrderInput.model_validate({
+            "reference": "PO-10", "currency": "USD", "currency_unit": "USD",
+            "lines": [{"line_number": 1, "description": "Widget A", "quantity": "0",
+                       "unit_price": "-1", "amount": "0"}],
+        })
+    receipt = GoodsReceiptInput.model_validate({
+        "reference": "GR-10", "purchase_order_reference": "PO-10",
+        "lines": [{"purchase_order_line_number": 1, "received_quantity": "2"}],
+    })
+    assert receipt.lines[0].received_quantity == "2"
+
+
+def test_receipt_quantity_above_purchase_order_is_a_mismatch():
+    po, gr = records(received="6")
+    result = reconcile_invoice(invoice(), po, gr)
+    assert result["status"] == "MISMATCH"
+    assert "received_quantity_exceeds_order" in result["issues"]

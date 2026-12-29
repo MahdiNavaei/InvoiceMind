@@ -20,8 +20,13 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
   const [value, setValue] = useState(String(result.total ?? ""));
   const [pageNumber, setPageNumber] = useState(pages?.[0]?.page ?? 1);
   const [quote, setQuote] = useState("");
-  const [purchaseOrderJson, setPurchaseOrderJson] = useState("");
-  const [goodsReceiptJson, setGoodsReceiptJson] = useState("");
+  const [poReference, setPoReference] = useState("");
+  const [poCurrency, setPoCurrency] = useState("USD");
+  const [poCurrencyUnit, setPoCurrencyUnit] = useState("USD");
+  const [poLines, setPoLines] = useState([{ line_number: "1", description: "", quantity: "", unit_price: "", amount: "" }]);
+  const [grReference, setGrReference] = useState("");
+  const [grPoReference, setGrPoReference] = useState("");
+  const [receiptLines, setReceiptLines] = useState([{ purchase_order_line_number: "1", received_quantity: "" }]);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -62,15 +67,21 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
       }
       let reconciliation: unknown;
       if (action === "RECONCILE") {
-        try {
-          reconciliation = {
-            purchase_order: purchaseOrderJson.trim() ? JSON.parse(purchaseOrderJson) : null,
-            goods_receipt: goodsReceiptJson.trim() ? JSON.parse(goodsReceiptJson) : null
-          };
-        } catch {
-          setFeedback(fa ? "فرمت JSON سفارش خرید یا رسید معتبر نیست." : "Purchase order or receipt JSON is invalid.");
-          setTone("error"); return;
-        }
+        const hasPo = Boolean(poReference.trim() || poLines.some((line) => line.description.trim() || line.quantity.trim() || line.unit_price.trim() || line.amount.trim()));
+        const hasReceipt = Boolean(grReference.trim() || grPoReference.trim() || receiptLines.some((line) => line.received_quantity.trim()));
+        reconciliation = {
+          purchase_order: hasPo ? {
+            reference: poReference.trim(), currency: poCurrency.trim().toUpperCase(), currency_unit: poCurrencyUnit.trim(),
+            lines: poLines.map((line) => ({ ...line, line_number: Number(line.line_number) }))
+          } : null,
+          goods_receipt: hasReceipt ? {
+            reference: grReference.trim(), purchase_order_reference: grPoReference.trim(),
+            lines: receiptLines.map((line) => ({
+              purchase_order_line_number: Number(line.purchase_order_line_number),
+              received_quantity: line.received_quantity
+            }))
+          } : null
+        };
       }
       const response = await fetch(`/api/invoicemind/runs/${encodeURIComponent(runId)}/review`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -156,8 +167,51 @@ export function RunReviewPanel({ lang, runId, result, pages, history, roles, dup
         <h4 id="reconciliation-title">{fa ? "تطبیق سفارش خرید و رسید کالا" : "Purchase order and goods receipt match"}</h4>
         <p className="muted">{fa ? "با ثبت این اقدام، تطبیق برای تأیید لازم می‌شود. داده‌ها را از اسناد ارائه‌شده وارد کنید؛ سامانه رکورد خرید یا رسیدی نمی‌سازد." : "Submitting this action makes matching required for approval. Enter records from the supplied documents; Dibiran does not create PO or receipt records."}</p>
         {canCorrect ? <>
-          <div className="field"><label htmlFor="po-record-json">{fa ? "رکورد ساختاریافته سفارش خرید (JSON)" : "User-provided purchase order record (JSON)"}</label><textarea id="po-record-json" rows={4} value={purchaseOrderJson} onChange={(event) => setPurchaseOrderJson(event.target.value)} placeholder='{"reference":"PO-1001","currency":"USD","currency_unit":"USD","lines":[{"line_number":1,"description":"Widget A","quantity":"2","unit_price":"10.00","amount":"20.00"}]}' /></div>
-          <div className="field"><label htmlFor="gr-record-json">{fa ? "رکورد ساختاریافته رسید کالا (JSON)" : "User-provided goods receipt record (JSON)"}</label><textarea id="gr-record-json" rows={3} value={goodsReceiptJson} onChange={(event) => setGoodsReceiptJson(event.target.value)} placeholder='{"reference":"GR-1001","purchase_order_reference":"PO-1001","lines":[{"purchase_order_line_number":1,"received_quantity":"2"}]}' /></div>
+          <p className="muted">{fa ? "منبع سفارش خرید و رسید: رکوردهای ساختاریافته‌ای که بازبین از اسناد وارد می‌کند. ورود به معنی تأیید ERP نیست." : "Source label: structured records entered by a reviewer from supplied documents. Entry does not verify an ERP record."}</p>
+          <div className="grid-2">
+            <div className="field"><label htmlFor="po-reference">{fa ? "شماره سفارش خرید" : "Purchase order reference"}</label><input id="po-reference" value={poReference} onChange={(event) => setPoReference(event.target.value)} /></div>
+            <div className="field"><label htmlFor="po-currency">{fa ? "ارز سفارش" : "Order currency"}</label><input id="po-currency" value={poCurrency} onChange={(event) => setPoCurrency(event.target.value)} /></div>
+            <div className="field"><label htmlFor="po-currency-unit">{fa ? "واحد مبلغ" : "Amount unit"}</label><input id="po-currency-unit" value={poCurrencyUnit} onChange={(event) => setPoCurrencyUnit(event.target.value)} /></div>
+          </div>
+          <h5>{fa ? "ردیف‌های سفارش خرید" : "Purchase order lines"}</h5>
+          {poLines.map((line, index) => <div className="grid-2" key={index}>
+            {([
+              ["line_number", fa ? "شماره ردیف سفارش" : "PO line number"],
+              ["description", fa ? "شرح ردیف سفارش" : "PO line description"],
+              ["quantity", fa ? "تعداد سفارش" : "Ordered quantity"],
+              ["unit_price", fa ? "قیمت واحد سفارش" : "PO unit price"],
+              ["amount", fa ? "مبلغ ردیف سفارش" : "PO line amount"],
+            ] as const).map(([key, label]) => <div className="field" key={key}>
+              <label htmlFor={`po-line-${index}-${key}`}>{label} {index + 1}</label>
+              <input id={`po-line-${index}-${key}`} inputMode={key === "description" ? "text" : "decimal"} value={line[key]}
+                onChange={(event) => setPoLines((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: event.target.value } : row))} />
+            </div>)}
+          </div>)}
+          <button className="btn ghost" type="button" disabled={busy || poLines.length >= 100}
+            onClick={() => setPoLines((rows) => [...rows, { line_number: String(rows.length + 1), description: "", quantity: "", unit_price: "", amount: "" }])}>
+            {fa ? "افزودن ردیف سفارش" : "Add purchase order line"}
+          </button>
+          <div className="grid-2">
+            <div className="field"><label htmlFor="gr-reference">{fa ? "شماره رسید کالا" : "Goods receipt reference"}</label><input id="gr-reference" value={grReference} onChange={(event) => setGrReference(event.target.value)} /></div>
+            <div className="field"><label htmlFor="gr-po-reference">{fa ? "شماره سفارش مرتبط" : "Receipt purchase order reference"}</label><input id="gr-po-reference" value={grPoReference} onChange={(event) => setGrPoReference(event.target.value)} /></div>
+          </div>
+          <h5>{fa ? "ردیف‌های رسید کالا" : "Goods receipt lines"}</h5>
+          {receiptLines.map((line, index) => <div className="grid-2" key={index}>
+            <div className="field">
+              <label htmlFor={`receipt-line-${index}-po`}>{fa ? "شماره ردیف سفارش" : "Receipt PO line number"} {index + 1}</label>
+              <input id={`receipt-line-${index}-po`} inputMode="numeric" value={line.purchase_order_line_number}
+                onChange={(event) => setReceiptLines((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, purchase_order_line_number: event.target.value } : row))} />
+            </div>
+            <div className="field">
+              <label htmlFor={`receipt-line-${index}-quantity`}>{fa ? "تعداد دریافت‌شده" : "Received quantity"} {index + 1}</label>
+              <input id={`receipt-line-${index}-quantity`} inputMode="decimal" value={line.received_quantity}
+                onChange={(event) => setReceiptLines((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, received_quantity: event.target.value } : row))} />
+            </div>
+          </div>)}
+          <button className="btn ghost" type="button" disabled={busy || receiptLines.length >= 100}
+            onClick={() => setReceiptLines((rows) => [...rows, { purchase_order_line_number: String(rows.length + 1), received_quantity: "" }])}>
+            {fa ? "افزودن ردیف رسید" : "Add goods receipt line"}
+          </button>
           <button className="btn secondary" type="button" disabled={busy} onClick={() => send("RECONCILE")}>{fa ? "ثبت و اجرای تطبیق" : "Require and run reconciliation"}</button>
         </> : null}
         {(() => {

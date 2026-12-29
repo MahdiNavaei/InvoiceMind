@@ -51,3 +51,13 @@ Base: `80cbc1efe788ea80c1befde930de28e897839b4c`
 1. Confirm GitHub Actions for the latest head and fix regressions based on the actual run.
 2. Have Yara independently verify with a disposable runtime and real synthetic PDF/image fixtures where OCR dependencies are available.
 3. Continue the requested account/session and reviewer correction workflow package.
+
+
+## Checkpoint: PO and goods receipt allocation hardening
+
+- Reconciliation now rejects repeated invoice descriptions as ambiguous instead of allowing multiple rows to consume the same PO/receipt line.
+- Receipt references to a line number absent from the supplied PO return insufficient evidence. Quantities must be positive for PO and invoice lines; monetary and receipt values cannot be negative. Number strings accept plain decimals or correctly grouped thousands only.
+- The deterministic parser recognizes the deliberately narrow labelled invoice row format Item: … | Quantity: … | Unit Price: … | Amount: … and records source-page text quotes for every parsed field. Explicit rows that do not conform are retained as parse blockers; reconciliation cannot report a full match when such blockers exist.
+- The review workbench now has bilingual, labelled entry fields for PO references/currency/units and PO/receipt lines, with add-row controls and a visible reviewer-entered-source label. No PO or receipt is generated or asserted to be ERP verified.
+- Added regression coverage for repeated allocation, malformed/negative quantities and amounts, unknown receipt lines, valid exact matches, mismatches, and extracted line-item provenance. The production browser journey now uses a synthetic text PDF and exercises incomplete reconciliation, blocked approval, exact matching, approval/export, and English/Persian screenshots.
+- Limits: records remain manually entered; no PO/receipt document import, ERP verification, cumulative prior-invoice assurance, exception approval, payment initiation, live model, or Persian OCR is established. Matching is a deterministic reviewer aid and does not establish fraud or receipt truth.

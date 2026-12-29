@@ -641,6 +641,7 @@ def _heuristic_extract(*, text: str, filename: str, language: str) -> dict[str, 
     total = _extract_number_by_keywords(text, ("total", "amount due", "grand total", "جمع کل", "قابل پرداخت"))
     discount = _extract_number_by_keywords(text, ("discount", "تخفیف"))
     currency, currency_unit, currency_candidates = _detect_currency_info(text)
+    line_items, line_item_parse_issues = _extract_line_items(text)
     return {
         "schema_version": "invoice_v1",
         "vendor_name": vendor,
@@ -655,8 +656,37 @@ def _heuristic_extract(*, text: str, filename: str, language: str) -> dict[str, 
         "currency": currency,
         "currency_unit": currency_unit,
         "currency_candidates": currency_candidates,
-        "line_items": [],
+        "line_items": line_items,
+        "line_items_parse_issues": line_item_parse_issues,
     }
+
+
+def _extract_line_items(text: str) -> tuple[list[dict[str, str]], list[str]]:
+    """Parse only fully labelled source rows; leave ambiguous rows visible as blockers."""
+    rows: list[dict[str, str]] = []
+    issues: list[str] = []
+    decimal_pattern = r"(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?"
+    row_pattern = re.compile(
+        rf"^\s*(?:line\s+)?item\s*:\s*(?P<description>[^|]{{1,300}}?)\s*"
+        rf"\|\s*(?:quantity|qty)\s*:\s*(?P<quantity>{decimal_pattern})\s*"
+        rf"\|\s*unit\s+price\s*:\s*(?P<unit_price>{decimal_pattern})\s*"
+        rf"\|\s*amount\s*:\s*(?P<amount>{decimal_pattern})\s*$",
+        re.IGNORECASE,
+    )
+    for source_line in _normalize_digits(text).splitlines():
+        if not re.match(r"^\s*(?:(?:line\s+)?item)\s*:", source_line, re.IGNORECASE):
+            continue
+        match = row_pattern.fullmatch(source_line)
+        if not match:
+            issues.append("unsupported_or_ambiguous_invoice_line_format")
+            continue
+        row = {name: match.group(name).strip() for name in ("description", "quantity", "unit_price", "amount")}
+        quantity, unit_price, amount = (_to_decimal(row[name]) for name in ("quantity", "unit_price", "amount"))
+        if not row["description"] or quantity is None or unit_price is None or amount is None or quantity <= 0 or unit_price < 0 or amount < 0:
+            issues.append("invalid_invoice_line_value")
+            continue
+        rows.append({**row, "quantity": _decimal_text(quantity), "unit_price": _decimal_text(unit_price), "amount": _decimal_text(amount)})
+    return rows, sorted(set(issues))
 
 
 def _extract_vendor_from_text(text: str) -> str | None:
@@ -748,7 +778,11 @@ def _has_table_hints(text: str, filename: str) -> bool:
 def _build_field_evidence(result: dict[str, Any], source_pages: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     keys = ("invoice_no", "invoice_date", "invoice_date_calendar", "vendor_name", "buyer_name",
             "currency", "currency_unit", "total", "subtotal", "tax", "discount")
-    return {key: _find_value_evidence(result.get(key), source_pages) if result.get(key) is not None else [] for key in keys}
+    evidence = {key: _find_value_evidence(result.get(key), source_pages) if result.get(key) is not None else [] for key in keys}
+    for index, line in enumerate(result.get("line_items") or []):
+        for field_name, value in line.items():
+            evidence[f"line_items.{index}.{field_name}"] = _find_value_evidence(value, source_pages)
+    return evidence
 
 
 def _find_value_evidence(value: Any, source_pages: list[dict[str, Any]]) -> list[dict[str, Any]]:

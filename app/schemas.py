@@ -41,12 +41,15 @@ class ReviewFieldCorrection(BaseModel):
     end: int = Field(gt=0)
 
 
+_RECONCILIATION_DECIMAL = r"^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$"
+
+
 class ReconciliationLine(BaseModel):
     line_number: int = Field(ge=1, le=10000)
     description: str = Field(min_length=1, max_length=300)
-    quantity: str = Field(min_length=1, max_length=48)
-    unit_price: str = Field(min_length=1, max_length=48)
-    amount: str = Field(min_length=1, max_length=48)
+    quantity: str = Field(min_length=1, max_length=48, pattern=_RECONCILIATION_DECIMAL)
+    unit_price: str = Field(min_length=1, max_length=48, pattern=_RECONCILIATION_DECIMAL)
+    amount: str = Field(min_length=1, max_length=48, pattern=_RECONCILIATION_DECIMAL)
 
 
 class PurchaseOrderInput(BaseModel):
@@ -58,7 +61,7 @@ class PurchaseOrderInput(BaseModel):
 
 class GoodsReceiptLine(BaseModel):
     purchase_order_line_number: int = Field(ge=1, le=10000)
-    received_quantity: str = Field(min_length=1, max_length=48)
+    received_quantity: str = Field(min_length=1, max_length=48, pattern=_RECONCILIATION_DECIMAL)
 
 
 class GoodsReceiptInput(BaseModel):

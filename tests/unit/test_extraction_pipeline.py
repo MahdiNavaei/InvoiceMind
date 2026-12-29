@@ -144,3 +144,33 @@ def test_mixed_currency_and_missing_amount_are_not_resolved_by_guessing():
         ocr_confidence=1.0,
     ).result
     assert missing["total"] is None
+
+
+def test_explicit_labelled_invoice_line_is_parsed_with_source_evidence():
+    source_line = "Item: Widget A | Quantity: 2 | Unit Price: 10.00 | Amount: 20.00"
+    extracted = run_structured_extraction(
+        text="Vendor: Example Supply\nInvoice No: EX-10\nTotal: 20.00 USD\n" + source_line,
+        filename="synthetic-lines.pdf",
+        language="en",
+        file_path=None,
+        ocr_confidence=0.99,
+    )
+    assert extracted.result["line_items"] == [{
+        "description": "Widget A", "quantity": "2", "unit_price": "10", "amount": "20"
+    }]
+    for field in ("description", "quantity", "unit_price", "amount"):
+        evidence = extracted.result["field_evidence"][f"line_items.0.{field}"]
+        assert evidence and evidence[0]["snippet"] == source_line
+        assert evidence[0]["region"]["kind"] == "text_span"
+
+
+def test_malformed_explicit_invoice_line_is_not_silently_ignored():
+    extracted = run_structured_extraction(
+        text="Item: Widget A | Quantity: 2 | Unit Price: 10.00 | Amount: 2,00.00",
+        filename="synthetic-lines.pdf",
+        language="en",
+        file_path=None,
+        ocr_confidence=0.99,
+    )
+    assert extracted.result["line_items"] == []
+    assert extracted.result["line_items_parse_issues"] == ["unsupported_or_ambiguous_invoice_line_format"]
