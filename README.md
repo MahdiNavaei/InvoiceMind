@@ -16,7 +16,9 @@ Dibiran (دبیران) takes its name from historic Iranian scribes. It is a bil
 ---
 **Release scope: v1.0 local preview.** This is a non-production candidate for testing evidence-first review with synthetic or non-sensitive local documents. The historical v0.3.0 tag is retained. See [GitHub Releases](https://github.com/MahdiNavaei/Dibiran/releases) for availability.
 
-![Actual Dibiran review workspace with a synthetic invoice, captured by production-browser CI](assets/readme/dibiran-preview-review.jpg)
+[![Watch the real Dibiran review walkthrough with a synthetic invoice](assets/readme/dibiran-preview-review.jpg)](https://github.com/MahdiNavaei/Dibiran/releases/download/v1.0.0-preview/Dibiran-v1.0-preview-demo-final.mp4)
+
+**[Watch the 70-second real application walkthrough](https://github.com/MahdiNavaei/Dibiran/releases/download/v1.0.0-preview/Dibiran-v1.0-preview-demo-final.mp4)** · [Reproduce the invoice approval case](docs/case-study-invoice-approval.md) · [Recording provenance](https://github.com/MahdiNavaei/Dibiran/releases/download/v1.0.0-preview/walkthrough-provenance.json)
 
 *Actual application screenshot (cropped to the review panel), synthetic data, CI #183. The default extractor did not invoke an LLM.*
 
