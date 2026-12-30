@@ -13,7 +13,9 @@ Dibiran (دبیران) takes its name from historic Iranian scribes. It is a bil
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue?style=for-the-badge)](LICENSE)
 ![Release](https://img.shields.io/github/v/release/MahdiNavaei/Dibiran)
 </div>
+
 ---
+
 **Release scope: v1.0 local preview.** This is a non-production candidate for testing evidence-first review with synthetic or non-sensitive local documents. The historical v0.3.0 tag is retained. See [GitHub Releases](https://github.com/MahdiNavaei/Dibiran/releases) for availability.
 
 [![Watch the real Dibiran review walkthrough with a synthetic invoice](assets/readme/dibiran-preview-review.jpg)](https://github.com/MahdiNavaei/Dibiran/releases/download/v1.0.0-preview/Dibiran-v1.0-preview-demo-final.mp4)
@@ -206,15 +208,11 @@ Otherwise, the system defaults to human review. A successful extraction or an in
 
 ---
 
-## How Dibiran Differs From Typical LLM Pipelines
+## When to choose Dibiran
 
-| Typical LLM Invoice Tool | Dibiran |
-|---|---|
-| Confidence-only automation | Policy and gate-based routing |
-| Blind extraction output | Evidence-aware decisioning |
-| Weak operational replay | Explicit replay/cancel lifecycle |
-| Limited auditability | Audit verify/events endpoints |
-| Cloud-first assumptions | Local-first deployment strategy |
+Document parsers, invoice extraction libraries, document archives and full ERP systems address different needs. Dibiran focuses on the review boundary after extraction: source evidence, duplicate dispositions, explicit current approval and controlled export.
+
+[Read the selection guide: Dibiran, invoice2data, Docling, Paperless-ngx and Odoo](docs/why-dibiran.md). This is a documented-use comparison, not a competitor benchmark.
 
 ---
 
