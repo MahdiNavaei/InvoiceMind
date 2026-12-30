@@ -11,12 +11,12 @@ Dibiran (دبیران) takes its name from historic Iranian scribes. It is a bil
 [![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue?style=for-the-badge)](LICENSE)
-![Release](https://img.shields.io/github/v/release/MahdiNavaei/Dibiran)
+[![Preview release](https://img.shields.io/badge/release-v1.0.0--preview-blue?style=for-the-badge)](https://github.com/MahdiNavaei/Dibiran/releases/tag/v1.0.0-preview)
 </div>
 
 ---
 
-**Release scope: v1.0 local preview.** This is a non-production candidate for testing evidence-first review with synthetic or non-sensitive local documents. The historical v0.3.0 tag is retained. See [GitHub Releases](https://github.com/MahdiNavaei/Dibiran/releases) for availability.
+**Release scope: v1.0 local preview.** This is a non-production candidate for testing evidence-first review with synthetic or non-sensitive local documents. The historical v0.3.0 tag is retained. **[Open the v1.0.0-preview release](https://github.com/MahdiNavaei/Dibiran/releases/tag/v1.0.0-preview)** for the current walkthrough, release notes, and artifacts. GitHub’s `latest` redirect points to the historical stable release, not this pre-release.
 
 [![Watch the real Dibiran review walkthrough with a synthetic invoice](assets/readme/dibiran-preview-review.jpg)](https://github.com/MahdiNavaei/Dibiran/releases/download/v1.0.0-preview/Dibiran-v1.0-preview-demo-final.mp4)
 
