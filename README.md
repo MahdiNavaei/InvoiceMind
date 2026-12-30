@@ -44,6 +44,8 @@ Dibiran is built to solve this operational gap:
 - **Operational safety**: replay, quarantine, and explicit reason codes
 - **Bilingual operations**: practical workflows for FA/EN teams
 
+**Reproducible case study:** [When an invoice looks valid, but approval should still be blocked](docs/case-study-invoice-approval.md) — a real local browser/API acceptance experiment with synthetic invoices, reconciliation, duplicate handling, and explicit approval.
+
 ## The Problem Dibiran Solves
 
 Invoice processing can fail when source values are missing or unclear. Dibiran keeps those gaps visible.
